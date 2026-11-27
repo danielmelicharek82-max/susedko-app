@@ -186,7 +186,7 @@ class _BroadcastRequestScreenState
     setState(() {
       for (final f in res.take(left)) {
         if (f.path == null) continue;
-        if (f.size > _kMaxDocBytes) { tooBig = true; continue; }
+        if (File(f.path!).lengthSync() > _kMaxDocBytes) { tooBig = true; continue; }
         _newDocs.add(f);
       }
     });
