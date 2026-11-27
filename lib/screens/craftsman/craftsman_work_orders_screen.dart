@@ -13,12 +13,15 @@ import '../../models/work_order.dart';
 import '../../services/work_order_service.dart';
 import '../chat_screen.dart';
 import '../auth/billing_profile_screen.dart';
+import 'commission_invoices_screen.dart';
+import '../../widgets/craftsman_invoice_box.dart';
 
 
 // ── Helper: čistá sadzba remeselníka (bez 10% poplatku platformy) ──────────
 extension WorkOrderNetExtension on WorkOrder {
-  double? get netHourlyRate =>
-      hourlyRate != null ? hourlyRate! / 1.1 : null;
+  double? get netHourlyRate => hourlyRate == null
+      ? null
+      : (isCommission ? hourlyRate! : hourlyRate! / 1.1);
   double? get netTotal =>
       isFixed ? craftsmanFixedNet :
       loggedHours != null && netHourlyRate != null
@@ -89,6 +92,13 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
             pinned: true,
             automaticallyImplyLeading: false,
             backgroundColor: _kPrimary,
+            actions: [
+              IconButton(
+                tooltip: 'cm_inv_title'.tr(),
+                icon: const Icon(Icons.receipt_long_outlined, color: Colors.white),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => const CommissionInvoicesScreen()))),
+            ],
             elevation: 0,
             flexibleSpace: FlexibleSpaceBar(
               background: Container(
@@ -420,6 +430,10 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
 
   // ── Akcie ──────────────────────────────────────────────────────────────────
   Widget _buildActions(WorkOrder o) {
+    if (o.isCommission) {
+      final cm = _commissionActions(o);
+      if (cm != null) return cm;
+    }
     switch (o.status) {
 
       case WorkOrderStatus.pending:
@@ -649,7 +663,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
 
       case WorkOrderStatus.paid:
       case WorkOrderStatus.completed:
-        return Container(
+        return _withInvoiceBox(o, Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -673,12 +687,12 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                   style: TextStyle(fontWeight: FontWeight.bold,
                       fontSize: 14, color: Colors.green.shade800)),
               Text(
-                'vaša odmena: ${o.netTotal?.toStringAsFixed(2) ?? '?'} € '
+                'vaša odmena: ${o.netTotal?.toStringAsFixed(2) ?? '?'} ${o.currencySymbol} '
                 'bolo úspešne uhradených.',
                 style: TextStyle(fontSize: 12,
                     color: Colors.green.shade700)),
             ])),
-          ]));
+          ])));
 
       case WorkOrderStatus.cancelled:
         return _cancelledDepositBox(o);
@@ -923,7 +937,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               Icon(Icons.savings_outlined, size: 14, color: Colors.grey.shade600),
               const SizedBox(width: 6),
               Expanded(child: Text(
-                  '${'order_deposit'.tr()}: ${o.depositGross.toStringAsFixed(2)} € — $depStatus',
+                  '${'order_deposit'.tr()}: ${o.depositGross.toStringAsFixed(2)} ${o.currencySymbol} — $depStatus',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700))),
             ])),
       ]));
@@ -987,6 +1001,173 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           onTap: () => _confirmComplete(o),
           fullWidth: true),
       ]);
+
+  // v57-craftsman-invoice: pri zaplatenej zakazke v novom modeli ponukni vystavenie dokladu
+  Widget _withInvoiceBox(WorkOrder o, Widget child) {
+    if (!o.isCommission) return child;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      child,
+      const SizedBox(height: 10),
+      CraftsmanInvoiceBox(order: o),
+    ]);
+  }
+
+  // ── NOVÝ MODEL (provízia): zákazník platí priamo remeselníkovi ────────────
+  String _cmMoney(WorkOrder o, double v) =>
+      '${v.toStringAsFixed(2)} ${o.currencySymbol}';
+
+  Widget? _commissionActions(WorkOrder o) {
+    switch (o.status) {
+      case WorkOrderStatus.confirmed:
+        if (!(o.isFixed && o.depositDue)) return null;
+        return Column(children: [
+          _infoBanner(
+            icon: Icons.savings_outlined,
+            color: Colors.orange,
+            title: 'cm_cr_deposit_title'.tr(),
+            text: 'cm_cr_deposit_desc'.tr(namedArgs: {
+              'amount': _cmMoney(o, o.depositGross)})),
+          const SizedBox(height: 10),
+          _primaryBtn(
+            label: 'cm_cr_deposit_btn'.tr(),
+            icon: Icons.check_rounded,
+            color: _kPrimary,
+            fullWidth: true,
+            onTap: () => _cmConfirmDeposit(o)),
+          const SizedBox(height: 8),
+          _outlineBtn(
+            label: 'order_cancel_btn'.tr(), color: Colors.red,
+            fullWidth: true, onTap: () => _cancelFixed(o)),
+        ]);
+
+      case WorkOrderStatus.paymentDue:
+        final amount = o.isFixed ? (o.balanceGross ?? 0) : (o.calculatedTotal ?? 0);
+        final claimed = o.customerClaimedPaid;
+        return Column(children: [
+          if (o.paymentDisputeOpen)
+            _infoBanner(
+              icon: Icons.admin_panel_settings_outlined,
+              color: Colors.red,
+              title: 'cm_problem_title'.tr(),
+              text: 'cm_problem_open'.tr())
+          else
+            _infoBanner(
+              icon: claimed ? Icons.hourglass_top_rounded : Icons.payments_outlined,
+              color: claimed ? Colors.orange : _kPrimary,
+              title: 'cm_cr_pay_title'.tr(),
+              text: (claimed
+                  ? (o.customerClaimedCash ? 'cm_cr_pay_claimed_cash' : 'cm_cr_pay_claimed')
+                  : 'cm_cr_pay_desc').tr(
+                  namedArgs: {'amount': _cmMoney(o, amount)})),
+          const SizedBox(height: 10),
+          if (!o.paymentDisputeOpen)
+            _primaryBtn(
+              label: 'cm_cr_pay_btn'.tr(),
+              icon: Icons.check_circle_outline,
+              color: Colors.green,
+              fullWidth: true,
+              onTap: () => _cmConfirmPayment(o)),
+          if (!o.paymentDisputeOpen) const SizedBox(height: 8),
+          if (!o.paymentDisputeOpen)
+            _outlineBtn(
+              label: 'cm_problem_btn'.tr(), color: Colors.red,
+              fullWidth: true, onTap: () => _cmReportProblem(o)),
+        ]);
+
+      default:
+        return null;
+    }
+  }
+
+  void _cmSnack(String text, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(text),
+        backgroundColor: error ? Colors.red : Colors.green));
+  }
+
+  // v49-cash: remeselník potvrdí, ako platbu prijal
+  Future<String?> _cmPickMethod(String title, String text) {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'transfer'),
+              child: Text('cm_cr_method_transfer'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cash'),
+              child: Text('cm_cr_method_cash'.tr())),
+        ]));
+  }
+
+  Future<bool> _cmAsk(String title, String text) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('cm_confirm'.tr())),
+        ]));
+    return ok == true;
+  }
+
+  Future<void> _cmConfirmDeposit(WorkOrder o) async {
+    final method = await _cmPickMethod('cm_cr_deposit_btn'.tr(),
+        'cm_cr_deposit_confirm'.tr(
+            namedArgs: {'amount': _cmMoney(o, o.depositGross)}) +
+        '\n\n' + 'cm_cr_method_title'.tr());
+    if (method == null) return;
+    try {
+      await WorkOrderService.confirmDepositReceived(o.id, method: method);
+      _cmSnack('cm_deposit_confirmed'.tr());
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
+  Future<void> _cmConfirmPayment(WorkOrder o) async {
+    final method = await _cmPickMethod('cm_cr_pay_confirm_title'.tr(),
+        'cm_cr_pay_confirm_desc'.tr() + '\n\n' + 'cm_cr_method_title'.tr());
+    if (method == null) return;
+    try {
+      await WorkOrderService.confirmPaymentReceived(o.id, method: method);
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
+  Future<void> _cmReportProblem(WorkOrder o) async {
+    final ctrl = TextEditingController();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('cm_problem_title'.tr()),
+        content: TextField(
+          controller: ctrl, maxLines: 4, maxLength: 600,
+          decoration: InputDecoration(hintText: 'cm_problem_hint'.tr())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('cm_problem_send'.tr())),
+        ]));
+    final text = ctrl.text.trim();
+    ctrl.dispose();
+    if (send != true || text.length < 5) return;
+    try {
+      await WorkOrderService.reportPaymentProblem(o.id, text);
+      _cmSnack('cm_problem_sent'.tr());
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
 
   Future<void> _cancelFixed(WorkOrder o) async {
     final ok = await showDialog<bool>(
@@ -1465,7 +1646,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                     Navigator.pop(ctx);
                     await WorkOrderService.logDailyHours(
                       orderId: o.id, day: day, hours: hours,
-                      hourlyRate: rate * 1.1,
+                      hourlyRate: o.isCommission ? rate : rate * 1.1,
                       note: noteController.text.trim().isEmpty
                           ? null : noteController.text.trim());
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1711,7 +1892,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                   onTap: () async {
                     Navigator.pop(ctx);
                     await WorkOrderService.logHours(
-                      id: o.id, hours: hours, hourlyRate: rate * 1.1,
+                      id: o.id, hours: hours,
+                      hourlyRate: o.isCommission ? rate : rate * 1.1,
                       note: noteController.text.trim().isEmpty
                           ? null : noteController.text.trim());
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(

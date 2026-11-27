@@ -34,6 +34,7 @@ import 'screens/customer/customer_work_orders_screen.dart';
 import 'screens/customer/work_order_payment_screen.dart';
 import 'screens/customer/weekly_invoice_screen.dart';
 import 'screens/customer/customer_requests_screen.dart';
+import 'screens/customer/request_interested_screen.dart';
 
 import 'screens/craftsman/craftsman_home.dart';
 import 'screens/craftsman/craftsman_portfolio_screen.dart';
@@ -49,6 +50,7 @@ import 'screens/admin/admin_reviews_screen.dart';
 
 // ─── Models ───────────────────────────────────────────────────────
 import 'models/weekly_invoice.dart';
+import 'models/service_request.dart'; // v48-open-request
 
 // ─── Services ─────────────────────────────────────────────────
 import 'services/weekly_invoice_service.dart';
@@ -100,8 +102,32 @@ String? _buildPayload(Map<String, dynamic> data) {
   if (screen == 'work_order' && orderId != null) return 'work_order:$orderId';
   if (screen == 'booking_detail' && bookingId != null) return 'booking_detail:$bookingId';
   if (screen == 'service_request' && requestId != null) return 'service_request:$requestId';
+  if (screen == 'customer_requests' && requestId != null) return 'customer_request:$requestId';
   if (screen != null && screen.startsWith('chat:')) return screen;
   return screen;
+}
+
+// v48-open-request: otvorí zoznam záujemcov dopytu (z push "nový záujem" / pripomienka)
+Future<void> _openCustomerRequest(String requestId) async {
+  final nav = navigatorKey.currentState;
+  try {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) { nav?.pushNamed('/customer_requests'); return; }
+    final doc = await FirebaseFirestore.instance
+        .collection('service_requests').doc(requestId).get();
+    if (!doc.exists) { nav?.pushNamed('/customer_requests'); return; }
+    final r = ServiceRequest.fromFirestore(doc);
+    // cudzí alebo už uzavretý dopyt → len zoznam dopytov
+    if (r.customerId != uid || r.status != ServiceRequestStatus.open) {
+      nav?.pushNamed('/customer_requests');
+      return;
+    }
+    nav?.push(MaterialPageRoute(
+        builder: (_) => RequestInterestedScreen(request: r)));
+  } catch (e) {
+    debugPrint('Push: otvorenie dopytu zlyhalo: $e');
+    navigatorKey.currentState?.pushNamed('/customer_requests');
+  }
 }
 
 void _handleNotificationTap(String? payload) {
@@ -127,6 +153,10 @@ void _handleNotificationTap(String? payload) {
     navigatorKey.currentState?.pushNamed('/craftsman_requests');
     return;
   }
+  if (payload.startsWith('customer_request:')) {
+    _openCustomerRequest(payload.substring('customer_request:'.length));
+    return;
+  }
   if (payload.startsWith('chat:')) {
     final parts = payload.split(':');
     if (parts.length >= 3) {
@@ -146,6 +176,8 @@ void _handleNotificationTap(String? payload) {
       navigatorKey.currentState?.pushNamed('/craftsman_bookings'); break;
     case 'craftsman_requests':
       navigatorKey.currentState?.pushNamed('/craftsman_requests'); break;
+    case 'customer_requests':
+      navigatorKey.currentState?.pushNamed('/customer_requests'); break;
   }
 }
 
@@ -449,7 +481,7 @@ class _HomieAppState extends State<HomieApp> {
       final type = message.data['type'] as String? ?? '';
       String channelId   = 'bookings_channel';
       String channelName = 'Rezervácie';
-      if (type == 'new_request') {
+      if (type == 'new_request' || type == 'new_interest' || type == 'order_reminder') {
         channelId = 'requests_channel'; channelName = 'Požiadavky';
       } else if (type == 'chat_message') {
         channelId = 'chat_channel'; channelName = 'Správy';

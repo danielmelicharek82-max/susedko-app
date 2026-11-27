@@ -1,7 +1,9 @@
 // lib/models/craftsman.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'craftsman_extras.dart';
 import '../utils/pricing.dart';
+import '../utils/markets.dart';
 
 class Craftsman {
   final String id;
@@ -25,7 +27,10 @@ class Craftsman {
   final double rating;
   final int reviewCount;
   final bool isActive;
+  final CraftsmanExtras extras;
   final DateTime? createdAt;
+  final String market; // 'SK' | 'CZ' (podľa krajiny remeselníka)
+  final bool vatPayer; // platiteľ DPH (server kopíruje z fakturačných údajov)
 
   Craftsman({
     required this.id,
@@ -47,10 +52,19 @@ class Craftsman {
     this.reviewCount = 0,
     this.isActive = true,
     this.createdAt,
-  });
+    this.market = 'SK',
+    this.vatPayer = false,
+    CraftsmanExtras? extras,
+  }) : extras = extras ?? CraftsmanExtras();
+
+  /// Symbol meny trhu remeselníka (€ / Kč).
+  String get currencySymbol => Markets.of(market).symbol;
 
   /// Cena ktorú vidí zákazník — ak nie je uložená, vypočíta sa +10%
   double? get displayRate {
+    // Nový model: zákazník vidí sadzbu remeselníka (uložená hodnota môže byť
+    // ešte stará, s prirážkou, kým ju server nedorovná).
+    if (Pricing.commissionModelEnabled) return hourlyRate;
     if (hourlyRateCustomer != null) return hourlyRateCustomer;
     if (hourlyRate != null) return Pricing.customerNetRate(hourlyRate!);
     return null;
@@ -65,8 +79,22 @@ class Craftsman {
 
   /// Sadzba, ktorú vidí zákazník: s DPH, ak sú zapnuté ceny s DPH
   /// (config/pricing.vatEnabled), inak bez DPH ako doteraz.
-  double? get displayRateForCustomer =>
-      Pricing.vatEnabled ? displayRateGross : displayRate;
+  double? get displayRateForCustomer {
+    // v37-vat-payer: nový model – platiteľ DPH má sadzbu zobrazenú s DPH.
+    if (Pricing.commissionModelEnabled) {
+      final r = hourlyRate;
+      if (r == null) return null;
+      return _commissionVat ? Pricing.withVat(r, vat: Pricing.workVatFor(market)) : r;
+    }
+    return Pricing.vatEnabled ? displayRateGross : displayRate;
+  }
+
+  bool get _commissionVat =>
+      Pricing.commissionModelEnabled && vatPayer && Pricing.workVatFor(market) > 0;
+
+  /// Má sa pri sadzbe zobraziť „s DPH“?
+  bool get showsVatTag =>
+      Pricing.commissionModelEnabled ? _commissionVat : Pricing.vatEnabled;
 
   String? get fullAddress {
     if (streetAddress != null && cityName != null) return '$streetAddress, $cityName';
@@ -76,6 +104,7 @@ class Craftsman {
   }
 
   Map<String, dynamic> toMap() => {
+    ...extras.toMap(),
     'name':               name,
     'bio':                bio,
     'profileImage':       profileImage,
@@ -101,6 +130,7 @@ class Craftsman {
   factory Craftsman.fromFirestore(DocumentSnapshot doc) {
     final map = doc.data() as Map<String, dynamic>;
     return Craftsman(
+      extras: CraftsmanExtras.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}),
       id:               doc.id,
       name:             map['name'] ?? '',
       bio:              map['bio'],
@@ -123,10 +153,13 @@ class Craftsman {
       isActive:         map['isActive'] ?? true,
       createdAt:        map['createdAt'] is Timestamp
           ? (map['createdAt'] as Timestamp).toDate() : null,
+      market:           Markets.of((map['market'] ?? map['countryCode']) as String?).code,
+      vatPayer:         map['vatPayer'] == true,
     );
   }
 
   Craftsman copyWith({
+    CraftsmanExtras? extras,
     String? name, String? bio, String? profileImage, String? email,
     String? profession, String? category, List<String>? skills,
     String? cityName, String? streetAddress, GeoPoint? geoPoint,
@@ -135,6 +168,7 @@ class Craftsman {
     double? rating, int? reviewCount, bool? isActive,
   }) {
     return Craftsman(
+      extras: extras ?? this.extras,
       id: id,
       name: name ?? this.name,
       bio: bio ?? this.bio,
@@ -154,6 +188,8 @@ class Craftsman {
       reviewCount: reviewCount ?? this.reviewCount,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt,
+      market: market,
+      vatPayer: vatPayer,
     );
   }
 }

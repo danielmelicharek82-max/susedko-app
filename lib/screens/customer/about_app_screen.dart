@@ -270,8 +270,8 @@ class AboutAppScreen extends StatelessWidget {
                   child: Column(children: [
                     _contactRow(Icons.email_outlined,
                         'support_email'.tr()),
-                    _contactRow(Icons.phone_outlined,
-                        'support_phone'.tr()),
+                    _contactRow(Icons.phone_outlined, '+421 902 744 743'),
+                    _contactRow(Icons.phone_outlined, '+420 778 611 390'),
                     _contactRow(Icons.language_outlined,
                         'aboutApp_contact_website'.tr()),
                   ])),

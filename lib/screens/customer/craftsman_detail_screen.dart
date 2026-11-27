@@ -6,13 +6,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../models/craftsman.dart';
+import '../../widgets/craftsman_extras_view.dart';
 import '../../models/portfolio_item.dart' as model;
 import '../chat_screen.dart';
 import '../../services/chat_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'create_work_order_screen.dart';
 import 'service_request_screen.dart';
-import '../../utils/pricing.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -65,8 +65,8 @@ class _CraftsmanDetailScreenState
     final professions = c.skills.isNotEmpty
         ? c.skills.map((s) => s.startsWith('prof_') ? s.tr() : s).join(', ')
         : (c.profession.startsWith('prof_') ? c.profession.tr() : c.profession);
-    final rate = c.displayRateForCustomer != null
-        ? '\n💶 ${c.displayRateForCustomer!.toStringAsFixed(0)} €/h${Pricing.vatSuffix}' : '';
+    final rate = c.displayRate != null
+        ? '\n💶 ${c.displayRate!.toStringAsFixed(0)} ${c.currencySymbol}/h' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n$professions$city$rate\n\n'
         '⭐ ${c.rating.toStringAsFixed(1)}/5.0\n\n📲 Susedko';
@@ -76,7 +76,7 @@ class _CraftsmanDetailScreenState
   @override
   Widget build(BuildContext context) {
     final c = widget.craftsman;
-    final displayRate = c.displayRateForCustomer;
+    final displayRate = c.displayRate;
     final profLabel = c.profession.startsWith('prof_')
         ? c.profession.tr() : c.profession;
 
@@ -193,8 +193,8 @@ class _CraftsmanDetailScreenState
                     Expanded(child: _statBox(
                       icon: Icons.euro_rounded,
                       iconColor: _kPrimary,
-                      value: '${displayRate.toStringAsFixed(0)} €',
-                      label: '${'craftsmanDetail_per_hour'.tr()}${Pricing.vatSuffix}')),
+                      value: '${displayRate.toStringAsFixed(0)} ${c.currencySymbol}',
+                      label: 'craftsmanDetail_per_hour'.tr())),
                   if (c.isVerified) ...[
                     Container(width: 1, height: 50,
                         color: Colors.grey.shade200),
@@ -299,6 +299,9 @@ class _CraftsmanDetailScreenState
                         ]));
                     }).toList())),
               if (c.skills.isNotEmpty) const SizedBox(height: 14),
+
+              // ── Vybavenie, podmienky, certifikáty ─────────────────────
+              CraftsmanExtrasView(extras: c.extras),
 
               // ── Portfolio title ───────────────────────────────────────
               Row(children: [

@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
+import '../../widgets/inspection_outcome_card.dart'; // v55-outcome
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -56,6 +57,34 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     });
   }
 
+  // v54-profile-gate: ponuku / záujem / obhliadku môže poslať len remeselník s vyplneným profilom.
+  Future<bool> _ensureProfileReady() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    Map<String, dynamic> c = {};
+    try {
+      c = (await FirebaseFirestore.instance.collection('craftsmen').doc(user.uid).get()).data() ?? {};
+    } catch (_) {
+      return true; // sieťová chyba nesmie blokovať; server to overí znova
+    }
+    bool has(dynamic v) => v != null && v.toString().trim().isNotEmpty;
+    final skills = c['skills'];
+    final hasProf = (skills is List && skills.isNotEmpty) || has(c['profession']);
+    final ok = has(c['name']) && has(c['cityName']) && has(c['phone']) &&
+        (c['hourlyRate'] != null || c['hourlyRateCustomer'] != null) && hasProf;
+    if (ok) return true;
+    if (!mounted) return false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('profile_gate_title'.tr()),
+        content: Text('profile_gate_desc'.tr()),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('profile_gate_ok'.tr()))],
+      ),
+    );
+    return false;
+  }
+
   Future<void> _expressInterest(ServiceRequest request) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -70,6 +99,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     // Do dopytu sa môže zapojiť len remeselník s kompletnými fakturačnými
     // údajmi (inak by zákazku nemohol prijať ani vyfakturovať).
     if (!await BillingProfileScreen.ensureReady(context, 'craftsman')) return;
+    if (!await _ensureProfileReady()) return;
     if (!mounted) return;
 
     final messageController = TextEditingController();
@@ -295,6 +325,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     if (!await BillingProfileScreen.ensureReady(context, 'craftsman')) return;
+    if (!await _ensureProfileReady()) return;
     if (!mounted) return;
 
     final craftsmanDoc = await FirebaseFirestore.instance
@@ -361,8 +392,10 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     if (!await BillingProfileScreen.ensureReady(context, 'craftsman')) return;
+    if (!await _ensureProfileReady()) return;
     if (!mounted) return;
-    final fee = await InspectionService.fee();
+    final mkt = await InspectionService.marketOf(user.uid);
+    final fee = await InspectionService.fee(market: mkt);
     if (!mounted) return;
     final ctrl = TextEditingController();
     final ok = await showDialog<bool>(
@@ -370,8 +403,8 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       builder: (ctx) => AlertDialog(
         title: Text('inspection_interest_title'.tr()),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('inspection_interest_body'.tr(
-              namedArgs: {'fee': fee.toStringAsFixed(0)}),
+          Text(InspectionService.localize('inspection_interest_body'.tr(
+              namedArgs: {'fee': fee.toStringAsFixed(0)}), mkt),
               style: const TextStyle(fontSize: 13, height: 1.4)),
           const SizedBox(height: 12),
           TextField(
@@ -447,6 +480,34 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     }
   }
 
+  /// Nový model: remeselník potvrdí prijatie poplatku za obhliadku od zákazníka.
+  List<Widget> _cashButtons(Inspection i) {
+    if (!i.isDirect || i.cashReceivedAt != null) return const [];
+    return [
+      ElevatedButton.icon(
+          onPressed: () async {
+            // v49-cash: prevod alebo hotovosť
+            final method = await showDialog<String>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                    content: Text('cm_insp_cash_confirm'.tr() + '\n\n' + 'cm_cr_method_title'.tr()),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx),
+                          child: Text('cancel'.tr())),
+                      TextButton(onPressed: () => Navigator.pop(ctx, 'transfer'),
+                          child: Text('cm_cr_method_transfer'.tr())),
+                      TextButton(onPressed: () => Navigator.pop(ctx, 'cash'),
+                          child: Text('cm_cr_method_cash'.tr())),
+                    ]));
+            if (method == null) return;
+            await _callInspection(() => InspectionService.confirmCashReceived(i.id, method: method));
+          },
+          icon: const Icon(Icons.payments_outlined, size: 16),
+          label: Text('cm_insp_cash_btn'.tr())),
+      const SizedBox(height: 6),
+    ];
+  }
+
   Widget _insBox(Color c, IconData icon, String text, List<Widget> actions) =>
       Container(
         padding: const EdgeInsets.all(12),
@@ -511,9 +572,10 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
             case 'paid':
               return _insBox(_kPrimary, Icons.event_available_outlined,
                   i.visitAt == null
-                      ? 'inspection_craftsman_paid'.tr()
+                      ? (i.isDirect ? 'cm_insp_craftsman_chosen'.tr() : 'inspection_craftsman_paid'.tr())
                       : '${'inspection_visit_at'.tr()}: ${fmt.format(i.visitAt!)}',
                   [
+                    ..._cashButtons(i),
                     OutlinedButton.icon(
                         onPressed: () => _scheduleInspection(i),
                         icon: const Icon(Icons.event, size: 16),
@@ -531,7 +593,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                   ]);
             case 'visited':
               return _insBox(Colors.orange, Icons.hourglass_top,
-                  'inspection_craftsman_visited'.tr(), const []);
+                  'inspection_craftsman_visited'.tr(), _cashButtons(i));
             case 'confirmed':
               if (i.lateCancelled) {
                 return _insBox(Colors.grey, Icons.info_outline,
@@ -540,12 +602,26 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _insBox(Colors.green, Icons.check_circle_outline,
                     '${'inspection_craftsman_confirmed'.tr()}${i.quoteDueAt != null ? ' (${DateFormat('d.M.y').format(i.quoteDueAt!)})' : ''}',
-                    const []),
+                    _cashButtons(i)),
+                InspectionOutcomeCard(inspectionId: i.id, role: 'craftsman'),
                 const SizedBox(height: 8),
-                StreamBuilder<Quote?>(
-                  stream: ServiceRequestService.watchMyQuote(r.id, uid),
-                  builder: (c3, qs) =>
-                      _buildQuoteAction(r, qs.data != null, customerReply)),
+                if (i.model == 'commission' && i.cashReceivedAt == null)
+                  Text(
+                    const {
+                      'sk': 'Najprv potvrďte prijatie poplatku za obhliadku – potom môžete poslať cenovú ponuku.',
+                      'cs': 'Nejprve potvrďte přijetí poplatku za prohlídku – poté můžete poslat nabídku.',
+                      'en': 'First confirm you received the site-visit fee – then you can send a quote.',
+                      'de': 'Bestätige zuerst den Erhalt der Besichtigungsgebühr – dann kannst du ein Angebot senden.',
+                      'pl': 'Najpierw potwierdź otrzymanie opłaty za oględziny – potem możesz wysłać ofertę.',
+                      'hu': 'Előbb erősítsd meg a felmérési díj átvételét – utána küldhetsz ajánlatot.',
+                      'es': 'Primero confirma que recibiste la tarifa de visita – luego podrás enviar un presupuesto.',
+                    }[context.locale.languageCode] ?? 'First confirm you received the site-visit fee.',
+                    style: const TextStyle(color: Color(0xFFB45309), fontSize: 13))
+                else
+                  StreamBuilder<Quote?>(
+                    stream: ServiceRequestService.watchMyQuote(r.id, uid),
+                    builder: (c3, qs) =>
+                        _buildQuoteAction(r, qs.data != null, customerReply)),
               ]);
             case 'quote_accepted':
               return _insBox(Colors.green, Icons.check_circle_outline,
@@ -555,7 +631,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
         }));
   }
 
-  String _eur(double v) => '${v.toStringAsFixed(2)} €';
+  String _eur(double v, [String sym = '€']) => '${v.toStringAsFixed(2)} $sym';
 
   Widget _buildQuoteAction(
       ServiceRequest r, bool sent, String? customerReply) {
@@ -622,9 +698,9 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
               if (q != null) ...[
                 const SizedBox(height: 6),
                 Text(
-                  '${'quote_labor_short'.tr()} ${_eur(q.labor)}'
-                  '${q.material > 0 ? ' + ${'quote_material_short'.tr()} ${_eur(q.material)}' : ''}'
-                  ' = ${_eur(q.craftsmanNet)} ${'quote_without_vat'.tr()}',
+                  '${'quote_labor_short'.tr()} ${_eur(q.labor, r.currencySymbol)}'
+                  '${q.material > 0 ? ' + ${'quote_material_short'.tr()} ${_eur(q.material, r.currencySymbol)}' : ''}'
+                  ' = ${_eur(q.craftsmanNet, r.currencySymbol)} ${'quote_without_vat'.tr()}',
                   style: TextStyle(fontSize: 12.5,
                       color: Colors.green.shade800, height: 1.4)),
               ],
@@ -889,9 +965,9 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
               _row(Icons.location_on_outlined, r.address!),
             if (r.budget != null)
               _row(Icons.euro_outlined,
-                  'openRequests_budget'.tr(namedArgs: {
+                  InspectionService.localize('openRequests_budget'.tr(namedArgs: {
                     'amount': r.budget!.toStringAsFixed(0),
-                  })),
+                  }), r.market)),
             _row(Icons.schedule_outlined, _timeframeLabel(r.timeframe)),
             if (r.quoteRequired)
               _row(r.quoteByInspection
@@ -997,6 +1073,25 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                                   fontSize: 12,
                                   color: Colors.green.shade700,
                                   fontWeight: FontWeight.w600)),
+                        ])),
+                      // v47-hourly-flow: čo bude ďalej
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: _kPrimary.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: _kPrimary.withOpacity(0.2))),
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          const Icon(Icons.hourglass_top_rounded,
+                              size: 14, color: _kPrimary),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text('hourlyWaitingCustomer'.tr(),
+                              style: const TextStyle(fontSize: 12.5,
+                                  color: _kPrimary, height: 1.4))),
                         ])),
                       const SizedBox(height: 8),
                       GestureDetector(
@@ -1275,14 +1370,14 @@ class _QuoteSheetState extends State<_QuoteSheet> {
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                   Text('quote_total_net'.tr(),
                       style: TextStyle(color: Colors.grey.shade700)),
-                  Text('${q.craftsmanNet.toStringAsFixed(2)} €',
+                  Text('${q.craftsmanNet.toStringAsFixed(2)} ${widget.request.currencySymbol}',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                 ]),
                 const SizedBox(height: 6),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                   Text('${'quote_customer_sees'.tr()}${Pricing.vatSuffix}',
                       style: TextStyle(color: Colors.grey.shade700)),
-                  Text('${q.customerGross.toStringAsFixed(2)} €',
+                  Text('${q.customerGross.toStringAsFixed(2)} ${widget.request.currencySymbol}',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, color: _kPrimary)),
                 ]),

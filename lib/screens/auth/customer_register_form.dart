@@ -4,7 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'dart:math';
 
-import '../utils/countries.dart';
+import '../../utils/countries.dart';
+import '../../services/billing_profile_service.dart';
+import 'billing_details_form.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -21,6 +23,7 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
   final TextEditingController nameController = TextEditingController();
   final TextEditingController cityController = TextEditingController();
   final TextEditingController streetController = TextEditingController();
+  final BillingFormController billing = BillingFormController();
 
   bool isLoading = false;
   bool _passwordVisible = false;
@@ -42,6 +45,7 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
     nameController.dispose();
     cityController.dispose();
     streetController.dispose();
+    billing.dispose();
     super.dispose();
   }
 
@@ -75,6 +79,16 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
       return;
     }
 
+    // Fakturačné údaje (telefón je povinný; IČO/DIČ len ak nakupuje ako firma)
+    billing.country = selectedCountry;
+    billing.countryCode = selectedCountryCode;
+    if (!billing.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('fillAllFields'.tr())),
+      );
+      return;
+    }
+
     setState(() => isLoading = true);
 
     try {
@@ -100,6 +114,24 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
         "role": "customer",
         "createdAt": Timestamp.now(),
       });
+
+      // Fakturačné údaje — zlyhanie (napr. pravidlá Firestore) nesmie zhodiť
+      // registráciu; chýbajúce údaje si vypýta "brána" pri prvej objednávke.
+      try {
+        await BillingProfileService.save(
+          uid,
+          billing.toProfile(
+            role: 'customer',
+            fallbackName: nameController.text.trim(),
+            streetOverride: streetController.text.trim(),
+            cityOverride: cityController.text.trim(),
+            countryOverride: selectedCountry,
+            countryCodeOverride: selectedCountryCode,
+          ),
+        );
+      } catch (e) {
+        debugPrint('billing save failed: $e');
+      }
 
       await userCredential.user!.sendEmailVerification();
       await FirebaseAuth.instance.signOut();
@@ -229,8 +261,18 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
                 setState(() {
                   selectedCountry = val!;
                   selectedCountryCode = countryMap[val] ?? 'SK';
+                  billing.country = selectedCountry;
+                  billing.countryCode = selectedCountryCode;
                 });
               },
+            ),
+
+            const SizedBox(height: 24),
+            BillingDetailsForm(
+              role: 'customer',
+              controller: billing,
+              showAddress: false,
+              showPhone: true,
             ),
 
             const SizedBox(height: 28),

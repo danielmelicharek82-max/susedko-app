@@ -1,6 +1,7 @@
 // lib/models/work_order.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../utils/markets.dart';
 
 enum WorkOrderStatus {
   pending,            // zákazník vytvoril, čaká na potvrdenie remeselníka
@@ -209,6 +210,19 @@ class WorkOrder {
   final Map<String, dynamic>? materialProof;
   // Kontakty druhej strany (server ich zapíše po prijatí zákazky)
   final Map<String, dynamic>? contacts;
+  // Model zákazky: 'commission' (zákazník platí remeselníkovi priamo, Susedko
+  // účtuje províziu) alebo 'legacy' (platí Susedku; zákazky pred zavedením).
+  // Pole zapisuje server pri vytvorení zákazky; chýbajúce = 'legacy'.
+  final String model;
+  final String market;    // 'SK' | 'CZ'
+  final String currency;  // 'EUR' | 'CZK'
+  // Nový model: zákazník označil "zaplatil som"; kto potvrdil platbu; spor; kam platiť.
+  final DateTime? customerPaidClaimAt;
+  final String? paymentConfirmedBy;   // craftsman | auto | admin
+  final bool paymentDisputeOpen;
+  final Map<String, dynamic>? payTo;  // {iban, name} remeselníka
+  // v49-cash: čo zákazník uviedol pri "zaplatil som": 'transfer' | 'cash'
+  final String? customerClaimedMethod;
 
   WorkOrder({
     required this.id,
@@ -261,10 +275,24 @@ class WorkOrder {
     this.depositRefundAmount = 0,
     this.materialProof,
     this.contacts,
+    this.model = 'legacy',
+    this.market = 'SK',
+    this.currency = 'EUR',
+    this.customerPaidClaimAt,
+    this.paymentConfirmedBy,
+    this.paymentDisputeOpen = false,
+    this.payTo,
+    this.customerClaimedMethod,
   });
 
   // ── Pevná cena ──────────────────────────────────────────────────────────
   bool get isFixed => pricingMode == 'fixed';
+  bool get isCommission => model == 'commission';
+  bool get customerClaimedPaid => customerPaidClaimAt != null;
+  bool get customerClaimedCash => customerClaimedMethod == 'cash';
+  String? get payToIban => (payTo?['iban'] as String?)?.trim();
+  String? get payToName => (payTo?['name'] as String?)?.trim();
+  String get currencySymbol => Markets.symbolOfCurrency(currency);
   bool get depositDue => isFixed && depositStatus == 'due';
   bool get depositPaid => isFixed && depositStatus == 'paid';
   /// Záloha je buď zaplatená, alebo sa neúčtuje — práca sa môže začať.
@@ -493,6 +521,15 @@ class WorkOrder {
           ? Map<String, dynamic>.from(map['materialProof']) : null,
       contacts: map['contacts'] is Map
           ? Map<String, dynamic>.from(map['contacts']) : null,
+      model: map['model'] == 'commission' ? 'commission' : 'legacy',
+      market: Markets.of(map['market'] as String?).code,
+      currency: Markets.currencyOrEur(map['currency'] as String?),
+      customerPaidClaimAt: map['customerPaidClaimAt'] is Timestamp
+          ? (map['customerPaidClaimAt'] as Timestamp).toDate() : null,
+      paymentConfirmedBy: map['paymentConfirmedBy'] as String?,
+      paymentDisputeOpen: map['paymentDisputeOpen'] == true,
+      payTo: map['payTo'] is Map ? Map<String, dynamic>.from(map['payTo']) : null,
+      customerClaimedMethod: map['customerClaimedMethod'] as String?,
     );
   }
 
@@ -553,6 +590,10 @@ class WorkOrder {
       depositPaidAt: depositPaidAt, depositPayableFrom: depositPayableFrom,
       depositKeptAmount: depositKeptAmount, depositRefundAmount: depositRefundAmount,
       materialProof: materialProof, contacts: contacts,
+      model: model, market: market, currency: currency,
+      customerPaidClaimAt: customerPaidClaimAt, paymentConfirmedBy: paymentConfirmedBy,
+      paymentDisputeOpen: paymentDisputeOpen, payTo: payTo,
+      customerClaimedMethod: customerClaimedMethod,
     );
   }
 }

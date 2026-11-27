@@ -14,6 +14,7 @@ import 'weekly_invoice_screen.dart';
 import '../review_screen.dart';
 import '../chat_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/services.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -347,7 +348,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
             // ── PEVNÁ CENA: záloha na materiál ────────────────────────
             // Záloha sa platí hneď po prijatí ponuky (stav pending); pri termíne
             // ďalej ako 14 dní až od depositPayableFrom (vtedy len informácia).
-            if (o.isFixed && o.depositDue &&
+            if (o.isFixed && !o.isCommission && o.depositDue &&
                 (o.status == WorkOrderStatus.pending ||
                  o.status == WorkOrderStatus.confirmed ||
                  o.status == WorkOrderStatus.inProgress)) ...[
@@ -403,6 +404,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   title: 'order_material_wait_title'.tr(),
                   text: 'order_material_wait_desc'.tr()),
             ],
+
+            if (o.isCommission) ..._commissionBlocks(o),
 
             // ── PEVNÁ CENA: zrušenie zákazky ──────────────────────────
             if (o.isFixed && (o.status == WorkOrderStatus.pending ||
@@ -565,7 +568,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
 
             // ── PAYMENT DUE — okamžitá platba ─────────────────────────
             if (o.status == WorkOrderStatus.paymentDue && o.isFixed &&
-                o.weeklyInvoiceId == null) ...[
+                !o.isCommission && o.weeklyInvoiceId == null) ...[
               const SizedBox(height: 12),
               _gradientBtn(
                 label: 'payBtn'.tr(namedArgs: {
@@ -576,7 +579,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
             ],
 
             if (o.status == WorkOrderStatus.paymentDue && !o.isFixed &&
-                o.weeklyInvoiceId == null) ...[
+                !o.isCommission && o.weeklyInvoiceId == null) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -712,9 +715,231 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
   }
 
   // ── NOVÝ DIALÓG: Výber spôsobu platby ─────────────────────────────────────
+  // ── NOVÝ MODEL (provízia): platba priamo remeselníkovi ────────────────────
+  String _cmMoney(WorkOrder o, double v) =>
+      '${v.toStringAsFixed(2)} ${o.currencySymbol}';
+
+  void _cmSnack(String text, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(text),
+        backgroundColor: error ? Colors.red : Colors.green));
+  }
+
+  Widget _payToBox(WorkOrder o, double amount) {
+    final iban = o.payToIban;
+    final name = o.payToName;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _kPrimary.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _kPrimary.withOpacity(0.2))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('cm_amount'.tr(namedArgs: {'amount': _cmMoney(o, amount)}),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15,
+                color: Color(0xFF1E293B))),
+        const SizedBox(height: 8),
+        if (iban == null || iban.isEmpty)
+          Text('cm_iban_missing'.tr(),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))
+        else ...[
+          if (name != null && name.isNotEmpty)
+            Text('${'cm_holder'.tr()}: $name',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          const SizedBox(height: 2),
+          Row(children: [
+            Expanded(child: SelectableText('${'cm_iban'.tr()}: $iban',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: iban));
+                _cmSnack('cm_copied'.tr());
+              }),
+          ]),
+        ],
+        // v49-cash
+        const SizedBox(height: 8),
+        Text('cm_cash_hint'.tr(),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.4)),
+      ]));
+  }
+
+  List<Widget> _commissionBlocks(WorkOrder o) {
+    final w = <Widget>[];
+
+    // Záloha na materiál: platí sa priamo remeselníkovi, on ju potvrdí.
+    if (o.isFixed && o.depositDue &&
+        (o.status == WorkOrderStatus.pending ||
+         o.status == WorkOrderStatus.confirmed ||
+         o.status == WorkOrderStatus.inProgress)) {
+      w.add(const SizedBox(height: 10));
+      w.add(_alertBox(
+        color: Colors.orange,
+        icon: Icons.savings_outlined,
+        title: 'cm_deposit_title'.tr(),
+        text: 'cm_deposit_desc'.tr(namedArgs: {
+          'amount': _cmMoney(o, o.depositGross)})));
+      w.add(const SizedBox(height: 8));
+      w.add(_payToBox(o, o.depositGross));
+    }
+
+    // Doplatok / platba za hodiny
+    if (o.status == WorkOrderStatus.paymentDue) {
+      final amount = o.isFixed ? (o.balanceGross ?? 0) : (o.calculatedTotal ?? 0);
+      w.add(const SizedBox(height: 12));
+      if (!o.isFixed) {
+        w.add(Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: _kPrimary.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _kPrimary.withOpacity(0.15))),
+          child: Column(children: [
+            _priceRow(Icons.timelapse_outlined, 'paymentDue_worked'.tr(),
+                '${o.loggedHours?.toStringAsFixed(1)} h'),
+            _priceRow(Icons.payments_outlined, 'paymentDue_total'.tr(),
+                _cmMoney(o, amount), bold: true, color: _kPrimary),
+          ])));
+        w.add(const SizedBox(height: 10));
+      }
+      if (o.paymentDisputeOpen) {
+        w.add(_alertBox(
+          color: Colors.red,
+          icon: Icons.admin_panel_settings_outlined,
+          title: 'cm_problem_title'.tr(),
+          text: 'cm_problem_open'.tr()));
+      } else if (o.customerClaimedPaid) {
+        w.add(_alertBox(
+          color: Colors.orange,
+          icon: Icons.hourglass_top_rounded,
+          title: 'cm_claimed_title'.tr(),
+          text: (o.customerClaimedCash ? 'cm_claimed_cash_desc' : 'cm_claimed_desc').tr()));
+        w.add(const SizedBox(height: 8));
+        w.add(_outlineBtn(
+          label: 'cm_withdraw_btn'.tr(),
+          icon: Icons.undo_rounded, color: Colors.orange,
+          onTap: () => _cmWithdraw(o)));
+        w.add(const SizedBox(height: 8));
+        w.add(_outlineBtn(
+          label: 'cm_problem_btn'.tr(),
+          icon: Icons.flag_outlined, color: Colors.red,
+          onTap: () => _cmReportProblem(o)));
+      } else {
+        w.add(_alertBox(
+          color: _kPrimary,
+          icon: Icons.payments_outlined,
+          title: 'cm_pay_title'.tr(),
+          text: 'cm_pay_desc'.tr()));
+        w.add(const SizedBox(height: 8));
+        w.add(_payToBox(o, amount));
+        w.add(const SizedBox(height: 10));
+        w.add(_gradientBtn(
+          label: 'cm_paid_btn'.tr(),
+          icon: Icons.check_circle_outline,
+          color: Colors.green,
+          onTap: () => _cmClaimPaid(o, amount)));
+        w.add(const SizedBox(height: 8));
+        w.add(_outlineBtn(
+          label: 'cm_problem_btn'.tr(),
+          icon: Icons.flag_outlined, color: Colors.red,
+          onTap: () => _cmReportProblem(o)));
+      }
+    }
+    return w;
+  }
+
+  Future<void> _cmClaimPaid(WorkOrder o, double amount) async {
+    // v49-cash: zákazník vyberie, ako zaplatil
+    final method = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('cm_claim_method_title'.tr()),
+        content: Text('cm_claim_confirm_desc'.tr(
+            namedArgs: {'amount': _cmMoney(o, amount)})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'transfer'),
+              child: Text('cm_paid_transfer_btn'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cash'),
+              child: Text('cm_paid_cash_btn'.tr())),
+        ]));
+    if (method == null) return;
+    try {
+      await WorkOrderService.claimPaymentSent(o.id, method: method);
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
+  Future<void> _cmWithdraw(WorkOrder o) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text('cm_withdraw_confirm'.tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('cm_withdraw_btn'.tr())),
+        ]));
+    if (ok != true) return;
+    try {
+      await WorkOrderService.withdrawPaymentClaim(o.id);
+      _cmSnack('cm_withdraw_done'.tr());
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
+  Future<void> _cmReportProblem(WorkOrder o) async {
+    final ctrl = TextEditingController();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('cm_problem_title'.tr()),
+        content: TextField(
+          controller: ctrl, maxLines: 4, maxLength: 600,
+          decoration: InputDecoration(hintText: 'cm_problem_hint'.tr())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('cm_problem_send'.tr())),
+        ]));
+    final text = ctrl.text.trim();
+    ctrl.dispose();
+    if (send != true || text.length < 5) return;
+    try {
+      await WorkOrderService.reportPaymentProblem(o.id, text);
+      _cmSnack('cm_problem_sent'.tr());
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
+  /// Schválenie hodín v novom modeli: bez výberu platby cez Susedko — zákazka
+  /// ide rovno do stavu "na platbu" (platí sa priamo remeselníkovi).
+  Future<void> _approveCommission(WorkOrder o) async {
+    try {
+      if (o.isFixed) {
+        await WorkOrderService.approveFixedAndPay(o.id);
+      } else {
+        await WorkOrderService.approveAndPayNow(o.id);
+      }
+    } catch (e) {
+      _cmSnack('${'error'.tr()}: $e', error: true);
+    }
+  }
+
   Future<void> _showPaymentChoiceDialog(WorkOrder o) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+    if (o.isCommission) { await _approveCommission(o); return; }
 
     await showModalBottomSheet(
       context: context,
@@ -1644,6 +1869,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
   Future<void> _approveFixed(WorkOrder o) async {
     try {
       await WorkOrderService.approveFixedAndPay(o.id);
+      if (o.isCommission) return; // platí sa priamo remeselníkovi
       if (!mounted) return;
       Navigator.push(context, MaterialPageRoute(
           builder: (_) => WorkOrderPaymentScreen(order: o.copyWith(
@@ -1688,10 +1914,10 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
           _priceRow(Icons.percent_rounded, 'quote_vat'.tr(),
               '${o.vatAmount.toStringAsFixed(2)} €'),
         _priceRow(Icons.payments_outlined, 'quote_total'.tr(),
-            '${total.toStringAsFixed(2)} €', bold: true, color: _kPrimary),
+            '${total.toStringAsFixed(2)} ${o.currencySymbol}', bold: true, color: _kPrimary),
         if (depStatus != null)
           _priceRow(Icons.savings_outlined, 'order_deposit'.tr(),
-              '${o.depositGross.toStringAsFixed(2)} € — $depStatus'),
+              '${o.depositGross.toStringAsFixed(2)} ${o.currencySymbol} — $depStatus'),
       ]));
   }
 

@@ -25,29 +25,58 @@ class BillingValidators {
     return d.length >= 9 && d.length <= 15;
   }
 
+  /// Krajiny bez IBAN (platba na bankový účet inak) – IBAN sa nevyžaduje.
+  static const noIbanCountries = {'US', 'CA'};
+  static bool needsIban(String countryCode) => !noIbanCountries.contains(countryCode);
+
   static bool isValidZip(String s, String countryCode) {
     final v = s.trim();
-    if (countryCode == 'SK') return _digits(v).length == 5 &&
-        RegExp(r'^[0-9 ]+$').hasMatch(v);
+    if (countryCode == 'US') return RegExp(r'^[0-9]{5}(-[0-9]{4})?$').hasMatch(v);
+    if (countryCode == 'CA') return RegExp(r'^[A-Za-z][0-9][A-Za-z] ?[0-9][A-Za-z][0-9]$').hasMatch(v);
+    if (countryCode == 'DE' || countryCode == 'ES') return RegExp(r'^[0-9]{5}$').hasMatch(v);
+    if (countryCode == 'AT') return RegExp(r'^[0-9]{4}$').hasMatch(v);
+    if (countryCode == 'PL') return RegExp(r'^[0-9]{2}-[0-9]{3}$').hasMatch(v);
+    if (countryCode == 'HU') return RegExp(r'^[0-9]{4}$').hasMatch(v);
+    if (countryCode == 'SK' || countryCode == 'CZ') {
+      return _digits(v).length == 5 && RegExp(r'^[0-9 ]+$').hasMatch(v);
+    }
     return v.length >= 3;
   }
 
   static bool isValidIco(String s, String countryCode) {
     final v = _compact(s);
     if (countryCode == 'SK') return RegExp(r'^[0-9]{8}$').hasMatch(v);
+    if (countryCode == 'CZ') return isValidCzIco(v);
+    if (countryCode == 'US') return RegExp(r'^[0-9]{2}-?[0-9]{7}$').hasMatch(v); // EIN
     return v.length >= 4;
   }
 
   static bool isValidDic(String s, String countryCode) {
     final v = _compact(s);
     if (countryCode == 'SK') return RegExp(r'^[0-9]{10}$').hasMatch(v);
+    if (countryCode == 'CZ') return RegExp(r'^(CZ)?[0-9]{8,10}$').hasMatch(v);
+    if (countryCode == 'US' || countryCode == 'CA') return true; // DIČ sa v USA/Kanade nepoužíva
     return v.length >= 4;
   }
 
   static bool isValidIcDph(String s, String countryCode) {
     final v = _compact(s);
     if (countryCode == 'SK') return RegExp(r'^SK[0-9]{10}$').hasMatch(v);
+    if (countryCode == 'CZ') return RegExp(r'^CZ[0-9]{8,10}$').hasMatch(v);
     return v.length >= 4;
+  }
+
+  /// České IČO: 8 číslic s kontrolnou číslicou (mod 11).
+  static bool isValidCzIco(String s) {
+    final v = _compact(s);
+    if (!RegExp(r'^[0-9]{8}$').hasMatch(v)) return false;
+    var sum = 0;
+    for (var i = 0; i < 7; i++) {
+      sum += int.parse(v[i]) * (8 - i);
+    }
+    final r = sum % 11;
+    final check = r == 0 ? 1 : (r == 1 ? 0 : 11 - r);
+    return check == int.parse(v[7]);
   }
 
   /// IBAN s kontrolným súčtom (mod 97).

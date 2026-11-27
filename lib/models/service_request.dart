@@ -1,6 +1,7 @@
 // lib/models/service_request.dart
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../utils/markets.dart';
 
 enum ServiceRequestStatus { pending, accepted, declined, expired, open }
 enum ServiceRequestType { direct, broadcast }
@@ -58,6 +59,9 @@ class ServiceRequest {
   // must be read from here instead of from toMap(). See open_requests_screen.
   final Map<String, dynamic> rawData;
 
+  // Trh dopytu ('SK' | 'CZ'); nastavuje server pri vzniku dopytu.
+  final String market;
+
   // ── Admin-only transient fields (not stored in Firestore) ─────────────────
   final String? adminCustomerEmail;
   final String? adminCustomerPhone;
@@ -93,6 +97,7 @@ class ServiceRequest {
     this.documentUrls = const [],
     this.estimatedScope,
     this.rawData = const {},
+    this.market = 'SK',
     this.adminCustomerEmail,
     this.adminCustomerPhone,
     this.adminCraftsmanEmail,
@@ -102,6 +107,9 @@ class ServiceRequest {
             : professions;
 
   bool get isBroadcast => type == ServiceRequestType.broadcast;
+
+  /// Symbol meny dopytu (€ / Kč).
+  String get currencySymbol => Markets.of(market).symbol;
 
   /// Cenová ponuka sa robí po platenej obhliadke.
   bool get quoteByInspection => quoteRequired && quoteBasis == 'inspection';
@@ -194,6 +202,7 @@ class ServiceRequest {
           : const [],
       estimatedScope: map['estimatedScope']?.toString(),
       rawData:       map,
+      market:        Markets.of(map['market'] as String?).code,
     );
   }
 
@@ -243,6 +252,7 @@ class ServiceRequest {
       documentUrls:  documentUrls,
       estimatedScope: estimatedScope,
       rawData:       rawData,
+      market:        market,
       // zachovaj admin kontakty
       adminCustomerEmail:  adminCustomerEmail,
       adminCustomerPhone:  adminCustomerPhone,
@@ -287,6 +297,7 @@ class ServiceRequest {
       documentUrls:  documentUrls,
       estimatedScope: estimatedScope,
       rawData:       rawData,
+      market:        market,
       adminCustomerEmail:  customerEmail ?? adminCustomerEmail,
       adminCustomerPhone:  customerPhone ?? adminCustomerPhone,
       adminCraftsmanEmail: craftsmanEmail ?? adminCraftsmanEmail,

@@ -13,6 +13,24 @@ import '../../services/issued_invoice_service.dart';
 const _kPrimary = Color(0xFF2563EB);
 const _kBg = Color(0xFFF0F4FF);
 
+String _typeLabel(BuildContext context, IssuedInvoice inv) {
+  if (!inv.isCraftsmanInvoice) {
+    return inv.isSelfBilled
+        ? 'invoices_type_self'.tr()
+        : 'invoices_type_customer'.tr();
+  }
+  const m = <String, String>{
+    'sk': 'Faktúra remeselníka',
+    'cs': 'Faktura řemeslníka',
+    'en': "Craftsman's invoice",
+    'de': 'Rechnung des Handwerkers',
+    'pl': 'Faktura fachowca',
+    'hu': 'Szakember számlája',
+    'es': 'Factura del profesional',
+  };
+  return m[Localizations.localeOf(context).languageCode] ?? m['en']!;
+}
+
 class IssuedInvoicesScreen extends StatelessWidget {
   const IssuedInvoicesScreen({super.key});
 
@@ -118,9 +136,7 @@ class _InvoiceCardState extends State<_InvoiceCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    inv.isSelfBilled
-                        ? 'invoices_type_self'.tr()
-                        : 'invoices_type_customer'.tr(),
+                    _typeLabel(context, inv),
                     style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -155,7 +171,7 @@ class _InvoiceCardState extends State<_InvoiceCard> {
             Text('${'invoices_issued'.tr()}: ${inv.issueDateLabel}',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             const Spacer(),
-            Text('${inv.gross.toStringAsFixed(2)} €',
+            Text('${inv.gross.toStringAsFixed(2)} ${inv.currencySymbol}',
                 style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -165,8 +181,8 @@ class _InvoiceCardState extends State<_InvoiceCard> {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                '${'invoices_net'.tr()} ${inv.net.toStringAsFixed(2)} € · '
-                '${'invoices_vat'.tr()} ${inv.vat.toStringAsFixed(2)} €',
+                '${'invoices_net'.tr()} ${inv.net.toStringAsFixed(2)} ${inv.currencySymbol} · '
+                '${'invoices_vat'.tr()} ${inv.vat.toStringAsFixed(2)} ${inv.currencySymbol}',
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
               ),
             ),

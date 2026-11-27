@@ -21,6 +21,7 @@ class ServiceRequestService {
   static Future<void> submitBroadcastRequest(ServiceRequest request) async {
     await _db.collection(_col).add({
       ...request.toMap(),
+      'market': request.market, // v45-market: trh zvolený zákazníkom
       'type':   'broadcast',
       'status': 'open',
       'craftsmanId':   null,

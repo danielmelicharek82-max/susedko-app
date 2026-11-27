@@ -145,6 +145,43 @@ class WorkOrderService {
     });
   }
 
+  // ── NOVÝ MODEL (provízia): potvrdenia platieb cez server ──────────────────
+  static Future<void> _callCm(String fn, Map<String, dynamic> data) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      throw Exception('NOT_AUTHENTICATED');
+    }
+    try {
+      await _functions.httpsCallable(fn).call(data);
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Operácia zlyhala');
+    }
+  }
+
+  /// Remeselník: "Zálohu som prijal".
+  // v49-cash: method = 'transfer' | 'cash'
+  static Future<void> confirmDepositReceived(String id, {String method = 'transfer'}) =>
+      _callCm('confirmDepositReceived', {'orderId': id, 'method': method});
+
+  /// Zákazník: "Zaplatil som" (platba šla priamo remeselníkovi).
+  static Future<void> claimPaymentSent(String id, {String method = 'transfer'}) =>
+      _callCm('claimPaymentSent', {'orderId': id, 'method': method});
+
+  /// Zákazník: "ešte som nezaplatil" – vráti omyl, kým remeselník platbu nepotvrdil.
+  static Future<void> withdrawPaymentClaim(String id) =>
+      _callCm('withdrawPaymentClaim', {'orderId': id});
+
+  /// Remeselník: "Platbu som prijal" → zákazka sa uzavrie.
+  static Future<void> confirmPaymentReceived(String id, {String? method}) =>
+      _callCm('confirmPaymentReceived', {'orderId': id, if (method != null) 'method': method});
+
+  /// Ktorákoľvek strana: nahlásenie problému s platbou (rieši admin).
+  static Future<void> reportPaymentProblem(String id, String text) =>
+      _callCm('reportPaymentProblem', {'orderId': id, 'text': text});
+
+  /// Remeselník: poplatok za obhliadku prijatý priamo od zákazníka.
+  static Future<void> confirmInspectionCashReceived(String inspectionId, {String method = 'cash'}) =>
+      _callCm('confirmInspectionCashReceived', {'inspectionId': inspectionId, 'method': method});
+
   // Remeselník rozhodne o zálohe po zrušení zákazníkom.
   static Future<void> decideDepositRefund(String id, {required bool refund}) async {
     try {

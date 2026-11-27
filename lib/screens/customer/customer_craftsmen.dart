@@ -17,6 +17,7 @@ import 'craftsman_detail_screen.dart';
 import 'broadcast_request_screen.dart';
 import 'request_interested_screen.dart';
 import '../../utils/pricing.dart';
+import '../../utils/markets.dart'; // v43-budget
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -449,8 +450,8 @@ class _BroadcastCard extends StatelessWidget {
             // Info chips
             Wrap(spacing: 8, runSpacing: 6, children: [
               if (r.budget != null)
-                _chip(Icons.euro_outlined,
-                    '${r.budget!.toStringAsFixed(0)} €', Colors.green),
+                _chip(Icons.payments_outlined,
+                    '${r.budget!.toStringAsFixed(0)} ${Markets.of(r.market).symbol}', Colors.green),
               _chip(Icons.schedule_outlined,
                   _timeframeLabel(r.timeframe), Colors.blue),
               _chip(Icons.access_time_outlined,
@@ -489,6 +490,13 @@ class _BroadcastCard extends StatelessWidget {
 
               // Action button — only if open & interested
               if (isOpen && interestedCount > 0) ...[
+                if (!r.quoteRequired) ...[
+                  // v46-hourly-flow
+                  const SizedBox(height: 8),
+                  Text('hourlyFlowCardHint'.tr(),
+                      style: TextStyle(fontSize: 12, height: 1.35,
+                          color: Colors.grey.shade700)),
+                ],
                 const SizedBox(height: 8),
                 GestureDetector(
                   onTap: () => Navigator.push(context,
@@ -873,7 +881,7 @@ class _CraftsmanCard extends StatelessWidget {
                         begin: Alignment.topLeft, end: Alignment.bottomRight),
                       borderRadius: BorderRadius.circular(12)),
                     child: Text(
-                      '${craftsman.displayRateForCustomer!.toStringAsFixed(0)} €/h${Pricing.vatSuffix}',
+                      '${craftsman.displayRateForCustomer!.toStringAsFixed(0)} ${craftsman.currencySymbol}/h${craftsman.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''}',
                       style: const TextStyle(fontSize: 12, color: Colors.white,
                           fontWeight: FontWeight.bold))),
                 ],

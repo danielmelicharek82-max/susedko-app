@@ -37,8 +37,24 @@ class Pricing {
   /// Základná sadzba DPH v SR (v %).
   static double vatPercent = 23.0;
 
-  /// Zobrazovať zákazníkom ceny s DPH.
-  static bool vatEnabled = false;
+  /// Provízia Susedka (v %) z ceny remeselníka bez DPH — platí remeselník
+  /// (nový model zákaziek, WorkOrder.isCommission).
+  static double commissionPercent = 5.0;
+
+  /// Nový model (config/pricing.commissionModelEnabled): zákazník vidí a platí
+  /// sadzbu remeselníka bez prirážky, provízia sa účtuje remeselníkovi.
+  static bool commissionModelEnabled = false;
+
+  /// Prirážka, ktorá sa reálne uplatní na zobrazené ceny (0 v novom modeli).
+  static double get effectiveMarkupPercent =>
+      commissionModelEnabled ? 0.0 : markupPercent;
+
+  /// Hodnota z config/pricing.vatEnabled (starý model: Susedko fakturuje zákazníkovi s DPH).
+  static bool _vatConfigured = false; // v33-commission-vat
+
+  /// Zobrazovať zákazníkom ceny s DPH. V novom (províznom) modeli nikdy: zákazník
+  /// platí remeselníkovi jeho sadzbu a Susedko mu nič nefakturuje.
+  static bool get vatEnabled => _vatConfigured && !commissionModelEnabled;
 
   /// Načíta pravidlá z config/pricing. Pri chybe alebo chýbajúcom dokumente
   /// ostanú predvolené hodnoty (bez DPH) — štart appky sa tým nezdrží.
@@ -53,7 +69,10 @@ class Pricing {
       if (d == null) return;
       markupPercent = (d['markupPercent'] as num?)?.toDouble() ?? markupPercent;
       vatPercent = (d['vatPercent'] as num?)?.toDouble() ?? vatPercent;
-      vatEnabled = d['vatEnabled'] == true;
+      _vatConfigured = d['vatEnabled'] == true;
+      commissionPercent =
+          (d['commissionPercent'] as num?)?.toDouble() ?? commissionPercent;
+      commissionModelEnabled = d['commissionModelEnabled'] == true;
     } catch (e) {
       debugPrint('Pricing.load: použité predvolené hodnoty ($e)');
     }
@@ -63,21 +82,32 @@ class Pricing {
   static String get vatSuffix =>
       vatEnabled ? ' ${'price_incl_vat'.tr()}' : '';
 
+  /// Základná sadzba DPH na práce podľa trhu remeselníka (US/CA: bez DPH). // v37-vat-payer
+  static const Map<String, double> workVatByMarket = {
+    'SK': 23, 'CZ': 21, 'DE': 19, 'AT': 20, 'ES': 21, 'PL': 23, 'HU': 27, 'US': 0, 'CA': 0,
+  };
+  static double workVatFor(String market) => workVatByMarket[market] ?? 0;
+
   static double round2(double v) => (v * 100).roundToDouble() / 100;
 
   /// Sadzba pre zákazníka bez DPH (sadzba remeselníka + prirážka).
   static double customerNetRate(double craftsmanRate) =>
-      round2(craftsmanRate * (1 + markupPercent / 100));
+      round2(craftsmanRate * (1 + effectiveMarkupPercent / 100));
 
   /// Suma cenovej ponuky pre zákazníka bez DPH. Rovnaká prirážka ako pri
   /// hodinovej sadzbe ([markupPercent]) — jedno pravidlo pre všetko, aby
   /// zobrazená cena vždy sedela so zákazkou a faktúrou.
   static double customerQuoteNet(double craftsmanAmount) =>
-      round2(craftsmanAmount * (1 + markupPercent / 100));
+      round2(craftsmanAmount * (1 + effectiveMarkupPercent / 100));
 
   /// Opak [customerNetRate]: sadzba remeselníka z ceny pre zákazníka bez DPH.
   static double craftsmanRateFromCustomerNet(double customerNetRate) =>
-      round2(customerNetRate / (1 + markupPercent / 100));
+      round2(customerNetRate / (1 + effectiveMarkupPercent / 100));
+
+  /// Provízia z ceny remeselníka bez DPH (len odhad na zobrazenie; zdroj
+  /// pravdy je server).
+  static double commissionOf(double craftsmanNet) =>
+      round2(craftsmanNet * commissionPercent / 100);
 
   /// Cena s DPH z ceny bez DPH.
   static double withVat(double net, {double? vat}) =>

@@ -286,7 +286,8 @@ class AboutCraftsmanAppScreen extends StatelessWidget {
                   title: 'aca_support_title'.tr(),
                   child: Column(children: [
                     _contactRow(Icons.email_outlined, 'info@susedko.com'),
-                    _contactRow(Icons.phone_outlined, '+421 952 452 052'),
+                    _contactRow(Icons.phone_outlined, '+421 902 744 743'),
+                    _contactRow(Icons.phone_outlined, '+420 778 611 390'),
                     _contactRow(Icons.language_outlined, 'www.susedko.com'),
                   ])),
 

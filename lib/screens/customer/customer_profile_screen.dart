@@ -13,6 +13,8 @@ import '../login_screen.dart';
 import 'about_app_screen.dart';
 import 'request_history_screen.dart';
 import '../auth/craftsman_register_form.dart'; // kAllProfessionKeys, kProfessionIcons
+import '../../services/app_review_service.dart';
+import '../../widgets/app_review_tile.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -44,6 +46,9 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     super.initState();
     _loadProfile();
     _loadStats();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppReviewService.maybeAsk(context);
+    });
   }
 
   @override
@@ -410,6 +415,9 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
             // ── Fakturačné údaje ─────────────────────────────────────────────
             const BillingProfileTile(role: 'customer'),
+            const SizedBox(height: 12),
+
+            const AppReviewTile(),
             const SizedBox(height: 12),
 
             // ── About app ──────────────────────────────────────────────────

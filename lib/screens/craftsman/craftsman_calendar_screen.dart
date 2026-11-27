@@ -31,6 +31,8 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
   Map<String, List<WorkOrder>> _ordersByDay  = {};
 
   bool _loading = true;
+  bool _availLoaded = false;
+  bool _ordersLoaded = false;
   bool _saving  = false;
   bool _infoDismissed = false;
   StreamSubscription? _ordersSub;
@@ -82,11 +84,53 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
       }
     } catch (e) { debugPrint('_loadAvailability error: $e'); }
     finally {
+      _availLoaded = true;
       if (mounted) {
         setState(() => _loading = false);
         _fadeCtrl.forward();
       }
+      _pruneBooked();
     }
+  }
+
+  // Samoopravenie: ak je v dostupnosti (availability/slots) termín, na ktorý
+  // už existuje objednávka (pending/confirmed), zákazník by ho videl ako
+  // „najbližší voľný termín“ a mohol by sa objednať na obsadený čas. Takéto
+  // sloty odstránime z lokálneho stavu aj z Firestore (len budúce dni).
+  Future<void> _pruneBooked() async {
+    if (!_availLoaded || !_ordersLoaded || _uid == null) return;
+    final today = _dateKey(DateTime.now());
+    final changed = <String, List<String>>{};
+    _ordersByDay.forEach((key, _) {
+      if (key.compareTo(today) < 0) return;
+      final cur = _availability[key];
+      if (cur == null || cur.isEmpty) return;
+      final p = key.split('-');
+      if (p.length != 3) return;
+      final day = DateTime(int.parse(p[0]), int.parse(p[1]), int.parse(p[2]));
+      final booked = _bookedTimesForDay(day);
+      final next = cur.where((s) => !booked.contains(s)).toList();
+      if (next.length != cur.length) changed[key] = next;
+    });
+    if (changed.isEmpty) return;
+    if (mounted) {
+      setState(() {
+        changed.forEach((k, v) {
+          if (v.isEmpty) {
+            _availability.remove(k);
+          } else {
+            _availability[k] = v;
+          }
+        });
+      });
+    }
+    try {
+      final upd = <String, dynamic>{};
+      changed.forEach((k, v) => upd[k] = v.isEmpty ? FieldValue.delete() : v);
+      await FirebaseFirestore.instance
+          .collection('craftsmen').doc(_uid)
+          .collection('availability').doc('slots').update(upd);
+    } catch (e) { debugPrint('_pruneBooked error: $e'); }
   }
 
   // Pri VIACDŇOVEJ zákazke (o.isMultiDay) sa objednávka teraz zaregistruje
@@ -113,6 +157,8 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
           }
         }
         if (mounted) setState(() => _ordersByDay = map);
+        _ordersLoaded = true;
+        _pruneBooked();
       },
       onError: (e) => debugPrint('_subscribeOrders error: $e'),
     );
@@ -122,6 +168,7 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
     if (_uid == null) return;
     setState(() => _saving = true);
     try {
+      await _pruneBooked();
       final data = <String, dynamic>{};
       _availability.forEach((k, v) => data[k] = v);
       await FirebaseFirestore.instance

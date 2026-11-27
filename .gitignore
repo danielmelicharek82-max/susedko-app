@@ -48,3 +48,4 @@ app.*.symbols
 app.*.map.json
 
 ios/AuthKey.p8
+*.bak

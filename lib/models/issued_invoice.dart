@@ -21,6 +21,8 @@ class IssuedInvoice {
   final bool hasXml;
   final String status;
   final DateTime? createdAt;
+  final String currency; // v57: EUR | CZK | PLN | HUF | USD | CAD
+  final String issuerId; // v57: kto doklad vystavil (remeselnik pri craftsman_invoice)
 
   const IssuedInvoice({
     required this.id,
@@ -35,9 +37,31 @@ class IssuedInvoice {
     required this.hasXml,
     required this.status,
     this.createdAt,
+    this.currency = 'EUR',
+    this.issuerId = '',
   });
 
   bool get isSelfBilled => type == 'self_billed';
+  bool get isCraftsmanInvoice => type == 'craftsman_invoice';
+
+  String get currencySymbol {
+    switch (currency) {
+      case 'EUR':
+        return '€';
+      case 'CZK':
+        return 'Kč';
+      case 'PLN':
+        return 'zł';
+      case 'HUF':
+        return 'Ft';
+      case 'USD':
+        return r'$';
+      case 'CAD':
+        return r'CA$';
+      default:
+        return currency;
+    }
+  }
 
   /// 2026-11-05 → 05.11.2026
   String get issueDateLabel => _label(issueDate);
@@ -62,6 +86,8 @@ class IssuedInvoice {
       paid: m['paid'] == true,
       hasXml: (m['xmlPath'] ?? '').toString().isNotEmpty,
       status: (m['status'] ?? '').toString(),
+      currency: (m['currency'] ?? 'EUR').toString(),
+      issuerId: (m['issuerId'] ?? '').toString(),
       createdAt: m['createdAt'] is Timestamp
           ? (m['createdAt'] as Timestamp).toDate()
           : null,

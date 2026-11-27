@@ -460,7 +460,7 @@ class _RequestBottomSheet extends StatelessWidget {
             const SizedBox(height: 12),
             Row(children: [
               if (request.budget != null) ...[
-                _metaChip(Icons.euro, '${request.budget!.toStringAsFixed(0)} €', Colors.orange),
+                _metaChip(Icons.euro, '${request.budget!.toStringAsFixed(0)} ${request.currencySymbol}', Colors.orange),
                 const SizedBox(width: 8),
               ],
               _metaChip(Icons.schedule, _timeframeLabel(request.timeframe), Colors.blue),

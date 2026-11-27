@@ -9,6 +9,7 @@ import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../../services/inspection_service.dart';
+import '../../utils/markets.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kBg      = Color(0xFFF0F4FF);
@@ -36,12 +37,18 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
   bool _paying = false;
   String? _error;
   double _fee = InspectionService.defaultFee;
+  String _market = 'SK';
+  bool _direct = false;
 
   @override
   void initState() {
     super.initState();
-    InspectionService.fee().then((f) {
-      if (mounted) setState(() => _fee = f);
+    InspectionService.isDirect().then((d) {
+      if (mounted) setState(() => _direct = d);
+    });
+    InspectionService.marketOf(widget.craftsmanId).then((m) async {
+      final f = await InspectionService.fee(market: m);
+      if (mounted) setState(() { _market = m; _fee = f; });
     });
   }
 
@@ -58,6 +65,15 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
     try {
       final r = await InspectionService.createPayment(
           requestId: widget.requestId, craftsmanId: widget.craftsmanId);
+      if (r['direct'] == true) {
+        // Nový model: bez Stripe, poplatok sa platí remeselníkovi pri obhliadke.
+        if (!mounted) return;
+        Navigator.pop(context, true);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('cm_insp_chosen_waiting'.tr()),
+            backgroundColor: Colors.green));
+        return;
+      }
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
           paymentIntentClientSecret: r['clientSecret'] as String,
@@ -123,11 +139,25 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
             Row(children: [
               Expanded(child: Text('inspection_fee_label'.tr(),
                   style: const TextStyle(fontSize: 15))),
-              Text('${_fee.toStringAsFixed(2)} €',
+              Text(Markets.format(_fee, marketCode: _market),
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.bold, color: _kPrimary)),
             ]),
           ])),
+        if (_direct) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+                color: Colors.white, borderRadius: BorderRadius.circular(16)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.info_outline, size: 18, color: _kPrimary),
+              const SizedBox(width: 8),
+              Expanded(child: Text('cm_insp_direct_info'.tr() + '\n\n' + 'cm_cash_hint'.tr(), // v49-cash
+
+                  style: const TextStyle(fontSize: 12.5, height: 1.4))),
+            ])),
+        ],
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(14),
@@ -143,7 +173,7 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Icon(Icons.check_circle_outline, size: 16, color: _kPrimary),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(k.tr(namedArgs: {'fee': _fee.toStringAsFixed(0)}),
+                  Expanded(child: Text(InspectionService.localize(k.tr(namedArgs: {'fee': _fee.toStringAsFixed(0)}), _market),
                       style: const TextStyle(fontSize: 12.5, height: 1.4))),
                 ])),
           ])),
@@ -160,8 +190,8 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
           child: _paying
               ? const SizedBox(width: 22, height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text('inspection_pay_btn'.tr(
-                  namedArgs: {'fee': _fee.toStringAsFixed(0)}),
+              : Text((_direct ? 'cm_insp_choose_btn'.tr() : InspectionService.localize('inspection_pay_btn'.tr(
+                  namedArgs: {'fee': _fee.toStringAsFixed(0)}), _market)),
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         )),
       ])),

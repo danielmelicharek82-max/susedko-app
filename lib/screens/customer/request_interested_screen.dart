@@ -15,6 +15,7 @@ import 'create_work_order_screen.dart';
 import 'inspection_payment_screen.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
+import '../../widgets/inspection_outcome_card.dart'; // v55-outcome
 import 'package:firebase_auth/firebase_auth.dart';
 
 const _kPrimary = Color(0xFF2563EB);
@@ -172,6 +173,26 @@ class _RequestInterestedScreenState
         .reduce((a, b) => a < b ? a : b);
   }
 
+  // v47-hourly-flow: najbližší voľný termín remeselníka (z availability/slots)
+  DateTime? _nearestSlot(Map<String, dynamic>? data) {
+    if (data == null) return null;
+    final re = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+    final now = DateTime.now();
+    DateTime? best;
+    for (final e in data.entries) {
+      final m = re.firstMatch(e.key);
+      if (m == null || e.value is! List) continue;
+      for (final t in (e.value as List)) {
+        final tm = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(t.toString());
+        if (tm == null) continue;
+        final dt = DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!),
+            int.parse(m.group(3)!), int.parse(tm.group(1)!), int.parse(tm.group(2)!));
+        if (dt.isAfter(now) && (best == null || dt.isBefore(best))) best = dt;
+      }
+    }
+    return best;
+  }
+
   Future<void> _loadInterested() async {
     final r = widget.request;
     final seq = ++_loadSeq;
@@ -195,8 +216,16 @@ class _RequestInterestedScreenState
             r.rawData['interest_$uid'] as Map<String, dynamic>?;
         final message = interestData?['message'] as String?;
         final customerReply = interestData?['customerReply'] as String?;
+        DateTime? nextFree;
+        try {
+          final sd = await FirebaseFirestore.instance
+              .collection('craftsmen').doc(uid)
+              .collection('availability').doc('slots').get();
+          nextFree = _nearestSlot(sd.data());
+        } catch (_) {}
         result.add(_CraftsmanInterest(
-            craftsman: craftsman, message: message, customerReply: customerReply));
+            craftsman: craftsman, message: message, customerReply: customerReply,
+            nextFree: nextFree));
       } catch (e) {
         debugPrint('Error loading craftsman $uid: $e');
       }
@@ -309,28 +338,22 @@ class _RequestInterestedScreenState
       return;
     }
 
-    try {
-      await ServiceRequestService.selectCraftsman(
-        requestId:     widget.request.id,
-        craftsmanId:   interest.craftsman.id,
-        craftsmanName: interest.craftsman.name,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('craftsmanSelectedSnack'.tr(namedArgs: {
-            'name': interest.craftsman.name,
-          })),
-          backgroundColor: Colors.green));
-      Navigator.pop(context, true);
-      Navigator.push(context, MaterialPageRoute(
-          builder: (_) => CreateWorkOrderScreen(
-              craftsman: interest.craftsman,
-              initialProfession: widget.request.profession)));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${'error'.tr()}: $e'),
-              backgroundColor: Colors.red));
-    }
+    // v46-hourly-flow: platba za hodiny – dopyt tu NEuzatvárame. Zatvorí ho server
+    // (createWorkOrder) až pri vytvorení objednávky; ak ju zákazník nedokončí,
+    // dopyt ostáva otvorený a ostatní záujemcovia nevypadnú.
+    final created = await Navigator.push<bool>(context, MaterialPageRoute(
+        builder: (_) => CreateWorkOrderScreen(
+            craftsman: interest.craftsman,
+            serviceRequestId: widget.request.id,
+            initialProfession: widget.request.profession,
+            // v47-hourly-flow: nech zákazník nevypisuje nič znova
+            initialDescription: widget.request.description,
+            initialAddress: widget.request.address,
+            initialCategory: widget.request.category,
+            initialEstimatedHours: const {
+              'under2h': 2, 'half_day': 4, 'full_day': 8,
+            }[widget.request.estimatedScope])));
+    if (created == true && mounted) Navigator.pop(context, true);
   }
 
   Future<void> _replyToCraftsman(_CraftsmanInterest interest) async {
@@ -594,6 +617,9 @@ class _RequestInterestedScreenState
                 ])),
             ])),
 
+          if (!widget.request.quoteRequired && !widget.request.quoteByInspection)
+            _buildFlowInfo(),
+
           if (widget.request.quoteRequired && _quotes.length > 1)
             _buildSortBar(),
 
@@ -614,6 +640,23 @@ class _RequestInterestedScreenState
     );
   }
 
+  // v46-hourly-flow: návod pre zákazníka pri dopyte s platbou za hodiny
+  Widget _buildFlowInfo() => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: _kPrimary.withOpacity(0.07),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _kPrimary.withOpacity(0.25))),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Icon(Icons.info_outline, size: 16, color: _kPrimary),
+      const SizedBox(width: 8),
+      Expanded(child: Text('hourlyFlowInfo'.tr(),
+          style: TextStyle(fontSize: 12.5, height: 1.4,
+              color: Colors.grey.shade800))),
+    ]));
+
   Widget _buildSortBar() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
     child: Row(children: [
@@ -628,7 +671,7 @@ class _RequestInterestedScreenState
         onSelected: (_) => setState(() => _sortByPrice = false)),
     ]));
 
-  String _eur(double v) => '${v.toStringAsFixed(2)} €';
+  String _eur(double v) => '${v.toStringAsFixed(2)} ${widget.request.currencySymbol}';
 
   Widget _qRow(String label, double value, {bool bold = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
@@ -653,8 +696,9 @@ class _RequestInterestedScreenState
   String _selectLabel(_CraftsmanInterest i) {
     if (widget.request.quoteByInspection &&
         _needsInspectionPayment(i.craftsman.id)) {
-      return 'inspection_select_btn'.tr(
-          namedArgs: {'fee': InspectionService.defaultFee.toStringAsFixed(0)});
+      final mk = i.craftsman.market;
+      return InspectionService.localize('inspection_select_btn'.tr(
+          namedArgs: {'fee': InspectionService.defaultFeeFor(mk).toStringAsFixed(0)}), mk);
     }
     return 'selectAndOrder'.tr();
   }
@@ -694,7 +738,7 @@ class _RequestInterestedScreenState
       case 'paid':
         return box(_kPrimary, Icons.event_available_outlined,
             ins.visitAt == null
-                ? 'inspection_paid_waiting_date'.tr()
+                ? (ins.isDirect ? 'cm_insp_chosen_waiting'.tr() : 'inspection_paid_waiting_date'.tr())
                 : '${'inspection_visit_at'.tr()}: ${fmt(ins.visitAt!)}',
             [OutlinedButton(
                 onPressed: busy ? null : () => _cancelInspection(ins),
@@ -712,10 +756,13 @@ class _RequestInterestedScreenState
           return box(Colors.grey, Icons.cancel_outlined,
               'inspection_cancel_late'.tr());
         }
-        return box(Colors.green, Icons.check_circle_outline,
-            _quotes.containsKey(id)
-                ? 'inspection_quote_ready'.tr()
-                : '${'inspection_waiting_quote'.tr()}${ins.quoteDueAt != null ? ' (${DateFormat('d.M.y').format(ins.quoteDueAt!)})' : ''}');
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          box(Colors.green, Icons.check_circle_outline,
+              _quotes.containsKey(id)
+                  ? 'inspection_quote_ready'.tr()
+                  : '${'inspection_waiting_quote'.tr()}${ins.quoteDueAt != null ? ' (${DateFormat('d.M.y').format(ins.quoteDueAt!)})' : ''}'),
+          InspectionOutcomeCard(inspectionId: ins.id, role: 'customer'),
+        ]);
       case 'quote_accepted':
         return box(Colors.green, Icons.check_circle_outline,
             'inspection_credited'.tr());
@@ -913,7 +960,7 @@ class _RequestInterestedScreenState
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13)),
                 ])),
-              if (c.displayRate != null) ...[
+              if (c.displayRateForCustomer != null) ...[
                 const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -925,7 +972,7 @@ class _RequestInterestedScreenState
                       end: Alignment.bottomRight),
                     borderRadius: BorderRadius.circular(10)),
                   child: Text(
-                    '${c.displayRate!.toStringAsFixed(0)} €/h',
+                    '${c.displayRateForCustomer!.toStringAsFixed(0)} ${c.currencySymbol}/h${c.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''}',
                     style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.bold, fontSize: 12))),
               ],
@@ -937,6 +984,48 @@ class _RequestInterestedScreenState
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
+
+            // v47-hourly-flow: najbližší voľný termín / upozornenie, že žiadny nemá
+            if (!widget.request.quoteByInspection) ...[
+              if (interest.nextFree != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.green.withOpacity(0.3))),
+                  child: Row(children: [
+                    Icon(Icons.event_available_outlined,
+                        size: 15, color: Colors.green.shade700),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(
+                        'nextFreeSlot'.tr(namedArgs: {
+                          'date': DateFormat('EEE d.M. HH:mm')
+                              .format(interest.nextFree!)}),
+                        style: TextStyle(fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.green.shade800))),
+                  ]))
+              else
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.orange.withOpacity(0.35))),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.event_busy_outlined,
+                        size: 15, color: Colors.orange.shade700),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('noFreeSlotsHint'.tr(),
+                        style: TextStyle(fontSize: 12.5, height: 1.4,
+                            color: Colors.orange.shade900))),
+                  ])),
+            ],
 
             // Message
             if (interest.message != null &&
@@ -1098,5 +1187,6 @@ class _CraftsmanInterest {
   final Craftsman craftsman;
   final String? message;
   String? customerReply;
-  _CraftsmanInterest({required this.craftsman, this.message, this.customerReply});
+  final DateTime? nextFree;
+  _CraftsmanInterest({required this.craftsman, this.message, this.customerReply, this.nextFree});
 }

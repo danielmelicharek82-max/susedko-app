@@ -29,7 +29,6 @@ class CustomerChatScreen extends StatefulWidget {
 class _CustomerChatScreenState extends State<CustomerChatScreen> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
-  final _chatService = ChatService();
   final _currentUser = FirebaseAuth.instance.currentUser;
 
   @override
@@ -54,7 +53,7 @@ class _CustomerChatScreenState extends State<CustomerChatScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty || _currentUser == null) return;
     _messageController.clear();
-    await _chatService.sendMessage(
+    await ChatService.sendMessage(
       conversationId: widget.conversationId,
       senderId: _currentUser!.uid,
       receiverId: widget.receiverId,

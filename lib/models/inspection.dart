@@ -32,6 +32,8 @@ class Inspection {
   final DateTime? quoteDueAt;
   final bool lateCancelled;
   final String? refundReason;
+  final String model;            // 'commission' = poplatok priamo remeselníkovi
+  final DateTime? cashReceivedAt;
 
   Inspection({
     required this.id,
@@ -46,8 +48,11 @@ class Inspection {
     this.quoteDueAt,
     this.lateCancelled = false,
     this.refundReason,
+    this.model = 'legacy',
+    this.cashReceivedAt,
   });
 
+  bool get isDirect => model == 'commission';
   bool get isPaid => const ['paid', 'visited', 'confirmed', 'quote_accepted']
       .contains(status);
   bool get canCancel => status == 'paid';
@@ -73,6 +78,8 @@ class Inspection {
       quoteDueAt: _d(m['quoteDueAt']),
       lateCancelled: m['lateCancelled'] == true,
       refundReason: m['refundReason']?.toString(),
+      model: m['model'] == 'commission' ? 'commission' : 'legacy',
+      cashReceivedAt: _d(m['cashReceivedAt']),
     );
   }
 }

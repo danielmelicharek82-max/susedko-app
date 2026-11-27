@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../services/inspection_service.dart';
+import '../../utils/markets.dart'; // v42-country
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
@@ -56,6 +57,66 @@ class _BroadcastRequestScreenState
   final List<PlatformFile>        _newDocs      = [];
   final List<Map<String, String>> _existingDocs = [];
   double _inspectionFee = InspectionService.defaultFee;
+  // v42-country: krajina, kam sa dopyt posiela
+  String _market = 'SK';
+  static const _kCountryOrder = ['SK', 'CZ', 'DE', 'AT', 'PL', 'HU', 'ES', 'US', 'CA'];
+  static const _kCountryLabel = {
+    'SK': '\u{1F1F8}\u{1F1F0} Slovensko',
+    'CZ': '\u{1F1E8}\u{1F1FF} \u010cesko',
+    'DE': '\u{1F1E9}\u{1F1EA} Deutschland',
+    'AT': '\u{1F1E6}\u{1F1F9} \u00d6sterreich',
+    'PL': '\u{1F1F5}\u{1F1F1} Polska',
+    'HU': '\u{1F1ED}\u{1F1FA} Magyarorsz\u00e1g',
+    'ES': '\u{1F1EA}\u{1F1F8} Espa\u00f1a',
+    'US': '\u{1F1FA}\u{1F1F8} USA',
+    'CA': '\u{1F1E8}\u{1F1E6} Canada',
+  };
+  static const _kCountryGeo = {
+    'SK': 'Slovakia', 'CZ': 'Czechia', 'DE': 'Germany', 'AT': 'Austria',
+    'PL': 'Poland', 'HU': 'Hungary', 'ES': 'Spain', 'US': 'United States',
+    'CA': 'Canada',
+  };
+
+  String _deviceMarket() {
+    try {
+      final loc = WidgetsBinding.instance.platformDispatcher.locale;
+      final cc = (loc.countryCode ?? '').toUpperCase();
+      if (Markets.all.containsKey(cc)) return cc;
+      const byLang = {'sk': 'SK', 'cs': 'CZ', 'de': 'DE', 'pl': 'PL',
+                      'hu': 'HU', 'es': 'ES', 'en': 'US'};
+      return byLang[loc.languageCode.toLowerCase()] ?? 'SK';
+    } catch (_) {
+      return 'SK';
+    }
+  }
+
+  Future<void> _loadFee() async {
+    final m = Markets.of(_market);
+    double fee = m.defaultFee;
+    try {
+      final d = await FirebaseFirestore.instance
+          .collection('config').doc('pricing').get();
+      final v = d.data()?[m.feeKey];
+      if (v is num && v > 0) fee = v.toDouble();
+    } catch (_) {}
+    if (mounted && Markets.of(_market).code == m.code) {
+      setState(() => _inspectionFee = fee);
+    }
+  }
+
+  Future<void> _loadCustomerMarket() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      final d = await FirebaseFirestore.instance
+          .collection('customers').doc(uid).get();
+      final c = (d.data()?['market'] ?? '').toString().toUpperCase();
+      if (mounted && Markets.all.containsKey(c) && widget.existingRequest == null) {
+        setState(() => _market = c);
+        _loadFee();
+      }
+    } catch (_) {}
+  }
   static const int _kMaxDocs = 5;
   static const int _kMaxDocBytes = 10 * 1024 * 1024;
 
@@ -69,10 +130,13 @@ class _BroadcastRequestScreenState
   @override
   void initState() {
     super.initState();
-    InspectionService.fee().then((f) {
-      if (mounted) setState(() => _inspectionFee = f);
-    });
+    _market = _deviceMarket();
     final r = widget.existingRequest;
+    if (r != null && r.market != null && Markets.all.containsKey(r.market!.toUpperCase())) {
+      _market = r.market!.toUpperCase();
+    }
+    _loadFee();
+    _loadCustomerMarket();
     if (r != null) {
       final existing = r.professions.isNotEmpty
           ? r.professions
@@ -117,18 +181,15 @@ class _BroadcastRequestScreenState
       type: FileType.custom,
       allowedExtensions: const ['pdf', 'xls', 'xlsx', 'csv', 'doc', 'docx', 'jpg', 'jpeg', 'png'],
     );
-    if (res.isEmpty) return;
+    if (res == null) return;
     var tooBig = false;
-    final accepted = <PlatformFile>[];
-    for (final f in res.take(left)) {
-      final path = f.path;
-      if (path == null) continue;
-      final size = await File(path).length();
-      if (size > _kMaxDocBytes) { tooBig = true; continue; }
-      accepted.add(f);
-    }
-    if (!mounted) return;
-    setState(() => _newDocs.addAll(accepted));
+    setState(() {
+      for (final f in res.files.take(left)) {
+        if (f.path == null) continue;
+        if (f.size > _kMaxDocBytes) { tooBig = true; continue; }
+        _newDocs.add(f);
+      }
+    });
     if (tooBig) _snack('inspection_docs_toobig'.tr());
   }
 
@@ -225,10 +286,12 @@ class _BroadcastRequestScreenState
     try {
       final addr = address.trim();
       // Pridaj Slovakia ak tam ešte nie je — Google Maps lepšie nájde slovenské mestá
-      final query = (addr.toLowerCase().contains('slovak') ||
-                     addr.toLowerCase().contains('slovensko'))
+      final country = _kCountryGeo[_market] ?? 'Slovakia';
+      final lower = addr.toLowerCase();
+      final query = (lower.contains(country.toLowerCase()) ||
+                     (_market == 'SK' && lower.contains('slovensko')))
           ? addr
-          : '$addr, Slovakia';
+          : '$addr, $country';
       final encoded = Uri.encodeComponent(query);
       final url = Uri.parse(
         'https://maps.googleapis.com/maps/api/geocode/json'
@@ -338,6 +401,7 @@ class _BroadcastRequestScreenState
           quoteBasis:    _quoteBasis,
           documentUrls:  allDocs,
           estimatedScope: _quoteRequired ? null : _estimatedScope,
+          market:        _market,
           status:        ServiceRequestStatus.open,
           type:          ServiceRequestType.broadcast,
           createdAt:     DateTime.now(),
@@ -672,6 +736,36 @@ class _BroadcastRequestScreenState
                       ? 'broadcastRequest_desc_required'.tr() : null)),
               const SizedBox(height: 20),
 
+              // ── Krajina (v42-country) ──────────────────────────────
+              _sectionTitle('country'.tr(), Icons.public),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.grey.shade200),
+                  boxShadow: [BoxShadow(
+                      color: Colors.black.withOpacity(0.03),
+                      blurRadius: 8)]),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _market,
+                    isExpanded: true,
+                    items: [
+                      for (final c in _kCountryOrder)
+                        DropdownMenuItem(
+                            value: c, child: Text(_kCountryLabel[c]!)),
+                    ],
+                    onChanged: widget.existingRequest != null
+                        ? null
+                        : (v) {
+                            if (v == null) return;
+                            setState(() => _market = v);
+                            _loadFee();
+                          }))),
+              const SizedBox(height: 20),
+
               // ── Address ────────────────────────────────────────────
               _sectionTitle('broadcastRequest_address'.tr(),
                   Icons.location_on_outlined),
@@ -704,6 +798,24 @@ class _BroadcastRequestScreenState
                 onTap: () => setState(() => _quoteRequired = false)),
               const SizedBox(height: 12),
               if (!_quoteRequired) ...[
+                // v46-hourly-flow
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: _kPrimary.withOpacity(0.07),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _kPrimary.withOpacity(0.25))),
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    const Icon(Icons.info_outline, size: 16, color: _kPrimary),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('hourlyFlowInfo'.tr(),
+                        style: TextStyle(fontSize: 12.5, height: 1.4,
+                            color: Colors.grey.shade800))),
+                  ])),
                 Text('scope_title'.tr(), style: const TextStyle(
                     fontSize: 13, fontWeight: FontWeight.bold,
                     color: Color(0xFF1E293B))),
@@ -778,7 +890,8 @@ class _BroadcastRequestScreenState
                       value: 'inspection',
                       title: 'inspection_basis_visit'.tr(),
                       subtitle: 'inspection_basis_visit_desc'.tr(namedArgs:
-                          {'fee': _inspectionFee.toStringAsFixed(0)})),
+                          {'fee': _inspectionFee.toStringAsFixed(0)})
+                          .replaceAll('\u20ac', Markets.of(_market).symbol)),
                     if (_quoteBasis == 'documents') ...[
                       const SizedBox(height: 10),
                       Text('inspection_docs_hint'.tr(),

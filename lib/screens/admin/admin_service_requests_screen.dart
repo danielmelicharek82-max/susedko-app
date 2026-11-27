@@ -226,7 +226,7 @@ class _RequestList extends StatelessWidget {
                 _DRow(label: 'Popis', value: r.description),
                 if (r.address != null) _DRow(label: 'Adresa', value: r.address!),
                 if (r.budget != null)
-                  _DRow(label: 'Rozpočet', value: '${r.budget!.toStringAsFixed(0)} €'),
+                  _DRow(label: 'Rozpočet', value: '${r.budget!.toStringAsFixed(0)} ${r.currencySymbol}'),
                 _DRow(label: 'Termín', value: _timeframe(r.timeframe)),
                 if (isBroadcast)
                   _DRow(label: 'Záujemcov',

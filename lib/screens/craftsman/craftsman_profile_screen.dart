@@ -10,6 +10,10 @@ import 'package:geocoding/geocoding.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'dart:io';
 import '../../models/craftsman.dart';
+import '../../utils/pricing.dart';
+import '../../models/craftsman_extras.dart';
+import '../../widgets/craftsman_extras_view.dart';
+import '../../widgets/craftsman_extras_editor.dart';
 import '../../services/geo_service.dart';
 import '../auth/craftsman_register_form.dart';
 import '../auth/billing_profile_screen.dart';
@@ -21,13 +25,16 @@ import 'package:provider/provider.dart';
 import '../../providers/geo_provider.dart';
 import '../../providers/wishlist_provider.dart';
 import '../customer/customer_home.dart';
+import '../../services/app_review_service.dart';
+import '../../widgets/app_review_tile.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
 const _kAccent  = Color(0xFF60A5FA);
 const _kBg      = Color(0xFFF0F4FF);
 
-double _customerPrice(double baseRate) => baseRate * 1.10;
+double _customerPrice(double baseRate) =>
+    baseRate * (1 + Pricing.effectiveMarkupPercent / 100);
 
 class CraftsmanProfileScreen extends StatefulWidget {
   const CraftsmanProfileScreen({super.key});
@@ -50,9 +57,16 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
   final _phoneController      = TextEditingController();
   final _hourlyRateController = TextEditingController();
   final Set<String> _selectedProfessions = {};
+  CraftsmanExtras _extras = CraftsmanExtras();
 
   @override
-  void initState() { super.initState(); _loadProfile(); }
+  void initState() {
+    super.initState();
+    _loadProfile();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppReviewService.maybeAsk(context);
+    });
+  }
 
   @override
   void dispose() {
@@ -74,6 +88,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
       final c = Craftsman.fromFirestore(doc);
       setState(() {
         _craftsman = c; _loading = false;
+        _extras = c.extras.clone();
         _nameController.text       = c.name;
         _bioController.text        = c.bio ?? '';
         _cityController.text       = c.cityName ?? '';
@@ -125,7 +140,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         ? c.skills.map((s) => s.tr()).join(', ')
         : c.profession.tr();
     final rate = c.hourlyRate != null
-        ? '\n💶 ${_customerPrice(c.hourlyRate!).toStringAsFixed(0)} €/hod' : '';
+        ? '\n💶 ${_customerPrice(c.hourlyRate!).toStringAsFixed(0)} ${c.currencySymbol}/hod' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n'
         '${'cp_shareServices'.tr()}:\n$professions$city$rate\n\n'
@@ -231,6 +246,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
             ? double.parse(_customerPrice(baseRate).toStringAsFixed(2)) : null,
         'profession': profList.first,
         'skills':     profList,
+        ..._extras.toMap(),
       });
       await _loadProfile();
       if (mounted) {
@@ -449,7 +465,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                       if (c.hourlyRate != null)
                         Column(crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                          Text('${c.hourlyRate!.toStringAsFixed(0)} €',
+                          Text('${c.hourlyRate!.toStringAsFixed(0)} ${c.currencySymbol}',
                               style: const TextStyle(fontSize: 24,
                                   fontWeight: FontWeight.bold, color: _kPrimary)),
                           Text('cp_perHour'.tr(), style: TextStyle(
@@ -589,6 +605,9 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                     }).toList())),
           const SizedBox(height: 14),
 
+          // ── Vybavenie, podmienky, certifikáty ─────────────────────────
+          CraftsmanExtrasView(extras: c.extras),
+
           // ── Kontakt ───────────────────────────────────────────────────
           _sectionCard(title: 'contactInfo'.tr(), icon: Icons.info_outline,
             child: Column(children: [
@@ -652,11 +671,17 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
 
           _gradientBtn(label: 'editProfile'.tr(),
               icon: Icons.edit_outlined,
-              onTap: () => setState(() => _editMode = true)),
+              onTap: () => setState(() {
+                _extras = c.extras.clone();
+                _editMode = true;
+              })),
           const SizedBox(height: 10),
 
           // ── Fakturačné údaje ──────────────────────────────────────────
           const BillingProfileTile(role: 'craftsman'),
+          const SizedBox(height: 10),
+
+          const AppReviewTile(),
           const SizedBox(height: 10),
 
           // ── O aplikácii ───────────────────────────────────────────────
@@ -742,9 +767,17 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: _kPrimary, width: 2)),
+            helperMaxLines: 4,
             helperText: () {
               final val = double.tryParse(_hourlyRateController.text.trim());
               if (val == null) return 'hourlyRateHelper'.tr();
+              if (Pricing.commissionModelEnabled) {
+                return 'cp_commissionRateInfo'.tr(namedArgs: {
+                  'rate': val.toStringAsFixed(0),
+                  'pct': Pricing.commissionPercent.toStringAsFixed(0),
+                  'fee': Pricing.commissionOf(val).toStringAsFixed(2),
+                });
+              }
               return 'cp_customerSeesRate'.tr(namedArgs: {
                 'rate': _customerPrice(val).toStringAsFixed(0),
               });
@@ -823,6 +856,15 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                   fontWeight: FontWeight.w600))),
         ],
         const SizedBox(height: 28),
+
+        CraftsmanExtrasEditor(
+          initial: _extras,
+          professions: _selectedProfessions,
+          onChanged: (e) => _extras = e),
+        const SizedBox(height: 28),
+
+        const BillingProfileTile(role: 'craftsman'),
+        const SizedBox(height: 16),
 
         _saving
             ? const Center(child: CircularProgressIndicator(color: _kPrimary))

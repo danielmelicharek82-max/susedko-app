@@ -6,6 +6,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../models/inspection.dart';
+import '../utils/markets.dart';
 
 class InspectionService {
   static final _db = FirebaseFirestore.instance;
@@ -15,14 +16,49 @@ class InspectionService {
 
   /// Cena obhliadky z config/pricing.inspectionFee (zmeníš ju bez novej verzie
   /// appky). Pri chybe/absencii 40 €.
-  static Future<double> fee() async {
+  static const double defaultFeeCzk = 990;
+  static const double defaultFeeUsd = 45;
+
+  /// Východzia cena podľa trhu ('SK' = 40 €, 'CZ' = 990 Kč).
+  static double defaultFeeFor(String market) =>
+      Markets.of(market).defaultFee;
+
+  /// Trh remeselníka ('SK' | 'CZ') z craftsmen/{id}.
+  static Future<String> marketOf(String craftsmanId) async {
+    try {
+      final d = (await _db.collection('craftsmen').doc(craftsmanId).get()).data() ?? {};
+      return Markets.of((d['market'] ?? d['countryCode']) as String?).code;
+    } catch (_) {}
+    return 'SK';
+  }
+
+  /// V texte preložených hlášok vymení € za menu trhu (texty majú „{fee} €“).
+  static String localize(String text, String market) =>
+      market == 'SK' ? text : text.replaceAll('€', Markets.of(market).symbol);
+
+  static Future<double> fee({String market = 'SK'}) async {
     try {
       final s = await _db.collection('config').doc('pricing').get();
-      final f = (s.data() ?? {})['inspectionFee'];
+      final f = (s.data() ?? {})[Markets.of(market).feeKey];
       if (f is num && f > 0) return f.toDouble();
     } catch (_) {}
-    return defaultFee;
+    return defaultFeeFor(market);
   }
+
+  /// Nový model: poplatok za obhliadku sa platí priamo remeselníkovi.
+  static Future<bool> isDirect() async {
+    try {
+      final s = await _db.collection('config').doc('pricing').get();
+      return (s.data() ?? {})['commissionModelEnabled'] == true;
+    } catch (_) {}
+    return false;
+  }
+
+  /// Remeselník potvrdí, že poplatok za obhliadku prijal.
+  // v49-cash: method = 'transfer' | 'cash'
+  static Future<void> confirmCashReceived(String inspectionId, {String method = 'cash'}) =>
+      _fn.httpsCallable('confirmInspectionCashReceived')
+          .call({'inspectionId': inspectionId, 'method': method});
 
   static String idOf(String requestId, String craftsmanId) =>
       '${requestId}_$craftsmanId';

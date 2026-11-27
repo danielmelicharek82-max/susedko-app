@@ -31,6 +31,10 @@ class CreateWorkOrderScreen extends StatefulWidget {
   /// materiál + doplatok po dokončení. [serviceRequestId] je povinné.
   final Quote? quote;
   final String? initialDescription;
+  // v47-hourly-flow: predvyplnenie z hromadného dopytu
+  final String? initialAddress;
+  final String? initialCategory;
+  final int? initialEstimatedHours;
 
   const CreateWorkOrderScreen({
     super.key,
@@ -39,6 +43,9 @@ class CreateWorkOrderScreen extends StatefulWidget {
     this.initialProfession,
     this.quote,
     this.initialDescription,
+    this.initialAddress,
+    this.initialCategory,
+    this.initialEstimatedHours,
   });
 
   @override
@@ -75,6 +82,16 @@ class _CreateWorkOrderScreenState
         kProfessionCategories[_selectedProfession]!.first;
     if (widget.initialDescription != null) {
       _descController.text = widget.initialDescription!;
+    }
+    if (widget.initialAddress != null && widget.initialAddress!.trim().isNotEmpty) {
+      _addressController.text = widget.initialAddress!.trim();
+    }
+    if (widget.initialCategory != null &&
+        kProfessionCategories[_selectedProfession]!.contains(widget.initialCategory)) {
+      _selectedCategory = widget.initialCategory!;
+    }
+    if (widget.initialEstimatedHours != null && widget.initialEstimatedHours! > 0) {
+      _estimatedHours = widget.initialEstimatedHours!;
     }
     _loadAvailability();
   }
@@ -394,7 +411,7 @@ class _CreateWorkOrderScreenState
                         end: Alignment.bottomRight),
                       borderRadius: BorderRadius.circular(14)),
                     child: Column(children: [
-                      Text('${(Pricing.vatEnabled ? widget.quote!.customerGross : widget.quote!.customerNet).toStringAsFixed(2)} €',
+                      Text('${(Pricing.vatEnabled ? widget.quote!.customerGross : widget.quote!.customerNet).toStringAsFixed(2)} ${widget.craftsman.currencySymbol}',
                           style: const TextStyle(color: Colors.white,
                               fontSize: 15,
                               fontWeight: FontWeight.bold)),
@@ -413,11 +430,11 @@ class _CreateWorkOrderScreenState
                         end: Alignment.bottomRight),
                       borderRadius: BorderRadius.circular(14)),
                     child: Column(children: [
-                      Text('${displayRate.toStringAsFixed(0)} €',
+                      Text('${displayRate.toStringAsFixed(0)} ${widget.craftsman.currencySymbol}',
                           style: const TextStyle(color: Colors.white,
                               fontSize: 16,
                               fontWeight: FontWeight.bold)),
-                      Text('createWorkOrder_per_hour'.tr() + Pricing.vatSuffix,
+                      Text('createWorkOrder_per_hour'.tr() + (widget.craftsman.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''),
                           style: TextStyle(color: Colors.white.withOpacity(0.8),
                               fontSize: 10)),
                     ])),
@@ -608,10 +625,10 @@ class _CreateWorkOrderScreenState
                     textAlign: TextAlign.center),
                   if (displayRate != null)
                     Text(
-                      'estimatedNote'.tr(namedArgs: {
+                      _cur('estimatedNote'.tr(namedArgs: {
                         'total': (_estimatedHours * displayRate)
                             .toStringAsFixed(0),
-                      }),
+                      })),
                       style: TextStyle(fontSize: 12,
                           color: Colors.grey.shade500),
                       textAlign: TextAlign.center),
@@ -957,19 +974,19 @@ class _CreateWorkOrderScreenState
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _kPrimary.withOpacity(0.2))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        row('quote_labor_short'.tr(), '${q.customerLabor.toStringAsFixed(2)} €'),
+        row('quote_labor_short'.tr(), '${q.customerLabor.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
         if (q.customerMaterial > 0)
-          row('quote_material_short'.tr(), '${q.customerMaterial.toStringAsFixed(2)} €'),
+          row('quote_material_short'.tr(), '${q.customerMaterial.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
         if (vatOn)
-          row('quote_vat'.tr(), '${q.customerVat.toStringAsFixed(2)} €'),
+          row('quote_vat'.tr(), '${q.customerVat.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
         const Divider(height: 16),
-        row('quote_total'.tr(), '${total.toStringAsFixed(2)} €', bold: true),
+        row('quote_total'.tr(), '${total.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}', bold: true),
         const SizedBox(height: 8),
         if (deposit > 0)
-          Text('order_deposit_explain'.tr(namedArgs: {
+          Text(_cur('order_deposit_explain'.tr(namedArgs: {
                 'deposit': deposit.toStringAsFixed(2),
                 'balance': (total - deposit).toStringAsFixed(2),
-              }),
+              })),
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))
         else
           Text('order_no_deposit_explain'.tr(),
@@ -981,6 +998,10 @@ class _CreateWorkOrderScreenState
       ]),
     );
   }
+
+  /// V preloženom texte vymení € za menu trhu remeselníka (CZ = Kč).
+  String _cur(String s) =>
+      widget.craftsman.market == 'SK' ? s : s.replaceAll('€', widget.craftsman.currencySymbol);
 
   Widget _sectionTitle(String text, IconData icon) => Row(children: [
     Container(
@@ -999,7 +1020,7 @@ class _CreateWorkOrderScreenState
     child: Row(children: [
       Icon(icon, size: 14, color: Colors.grey.shade400),
       const SizedBox(width: 8),
-      Expanded(child: Text(text, style: TextStyle(
+      Expanded(child: Text(_cur(text), style: TextStyle(
           fontSize: 13, color: Colors.grey.shade700))),
     ]));
 }

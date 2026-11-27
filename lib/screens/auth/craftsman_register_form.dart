@@ -5,7 +5,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'dart:math';
-import '../utils/countries.dart';
+import '../../utils/countries.dart';
+import '../../services/billing_profile_service.dart';
+import '../../utils/billing_validators.dart';
+import 'billing_details_form.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -30,7 +33,9 @@ const List<String> kAllProfessionKeys = [
   'prof_revizny_technik',
   'prof_bleskozvodar',
   'prof_alarmy_kamery',
+  'prof_smart_home',
   'prof_fotovoltika',
+  'prof_tepelne_cerpadla',
 
   // 🏗️ STAVEBNÍCTVO
   'prof_murar',
@@ -44,9 +49,12 @@ const List<String> kAllProfessionKeys = [
   'prof_buracie_prace',
   'prof_oknar',
   'prof_montaz_dveri',
+  'prof_rolety_zaluzie',
+  'prof_brany',
   'prof_lecenar',
   'prof_betonar',
   'prof_zeleziar',
+  'prof_asfalter',
 
   // 🪵 DREVO & VÝROBA
   'prof_stolar',
@@ -54,6 +62,7 @@ const List<String> kAllProfessionKeys = [
   'prof_montaz_kuchyn',
   'prof_calunik',
   'prof_restaurator',
+  'prof_sklenar',
 
   // ⚙️ OPRAVY & SERVIS
   'prof_hodinovy_manzel',
@@ -67,6 +76,7 @@ const List<String> kAllProfessionKeys = [
   'prof_servis_mobilov',
   'prof_brusic_nozov',
   'prof_lakyrnik',
+  'prof_krajcir',
   'prof_cykloopravar',
   'prof_automechanik',
   'prof_pneuservis',
@@ -104,6 +114,7 @@ const List<String> kAllProfessionKeys = [
   'prof_starostlivost_zvierata',
   'prof_psi_strihac',
   'prof_vycvik_psov',
+  'prof_veterinar_domace',
 
   // 🏥 ZDRAVIE & WELLNESS
   'prof_zdravotny_asistent',
@@ -113,17 +124,22 @@ const List<String> kAllProfessionKeys = [
   'prof_nutricny_terapeut',
   'prof_logoped',
   'prof_ergoterapeut',
+  'prof_porodna_asistentka',
 
   // 💄 BEAUTY & KOZMETIKA
   'prof_kozmeticka',
+  'prof_kozmeticka_maserka',
   'prof_kadernicka',
+  'prof_koloristka',
   'prof_barberka',
   'prof_vizazistka',
   'prof_nechtarka',
   'prof_pedikerka',
   'prof_lash_stylistka',
+  'prof_laminacia_rias',
   'prof_brow_stylistka',
   'prof_skin_expert',
+  'prof_beauty_konzultantka',
   'prof_permanentny_makeup',
   'prof_piercer',
   'prof_spa_terapeutka',
@@ -172,6 +188,10 @@ const List<String> kAllProfessionKeys = [
   'prof_hrnciar',
   'prof_podkuvac_koni',
   'prof_veterinar_hospodarske',
+  'prof_strihac_oviec',
+  'prof_kosikar',
+  'prof_koziar',
+  'prof_sindliar',
 
   // 📐 PROJEKTOVANIE A STAVEBNÉ SLUŽBY
   'prof_projektant',
@@ -182,6 +202,7 @@ const List<String> kAllProfessionKeys = [
   'prof_stavebny_inzinier',
   'prof_energeticky_certifikator',
   'prof_technik_poziarnej_ochrany',
+  'prof_ostatne',
 ];
 
 
@@ -206,7 +227,9 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_revizny_technik': Icons.fact_check_outlined,
   'prof_bleskozvodar': Icons.flash_on_outlined,
   'prof_alarmy_kamery': Icons.security_outlined,
+  'prof_smart_home': Icons.settings_remote_outlined,
   'prof_fotovoltika': Icons.solar_power_outlined,
+  'prof_tepelne_cerpadla': Icons.thermostat_outlined,
 
   // STAVEBNÍCTVO
   'prof_murar': Icons.foundation_outlined,
@@ -220,9 +243,12 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_buracie_prace': Icons.domain_disabled_outlined,
   'prof_oknar': Icons.window_outlined,
   'prof_montaz_dveri': Icons.sensor_door_outlined,
+  'prof_rolety_zaluzie': Icons.view_day_outlined,
+  'prof_brany': Icons.garage_outlined,
   'prof_lecenar': Icons.stairs_outlined,
   'prof_betonar': Icons.construction_outlined,
   'prof_zeleziar': Icons.hardware_outlined,
+  'prof_asfalter': Icons.add_road_outlined,
 
   // DREVO
   'prof_stolar': Icons.carpenter_outlined,
@@ -230,6 +256,7 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_montaz_kuchyn': Icons.kitchen_outlined,
   'prof_calunik': Icons.chair_alt_outlined,
   'prof_restaurator': Icons.auto_fix_high_outlined,
+  'prof_sklenar': Icons.filter_frames_outlined,
 
   // SERVIS
   'prof_hodinovy_manzel': Icons.handyman_outlined,
@@ -243,6 +270,7 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_servis_mobilov': Icons.smartphone_outlined,
   'prof_brusic_nozov': Icons.content_cut_outlined,
   'prof_lakyrnik': Icons.format_paint_outlined,
+  'prof_krajcir': Icons.checkroom_outlined,
   'prof_cykloopravar': Icons.pedal_bike_outlined,
   'prof_automechanik': Icons.directions_car_outlined,
   'prof_pneuservis': Icons.tire_repair_outlined,
@@ -280,6 +308,7 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_starostlivost_zvierata': Icons.pets_outlined,
   'prof_psi_strihac': Icons.content_cut_outlined,
   'prof_vycvik_psov': Icons.pets_outlined,
+  'prof_veterinar_domace': Icons.pets_outlined,
 
   // ZDRAVIE
   'prof_zdravotny_asistent': Icons.medical_services_outlined,
@@ -289,17 +318,22 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_nutricny_terapeut': Icons.restaurant_menu_outlined,
   'prof_logoped': Icons.record_voice_over_outlined,
   'prof_ergoterapeut': Icons.accessibility_new_outlined,
+  'prof_porodna_asistentka': Icons.pregnant_woman_outlined,
 
   // BEAUTY
   'prof_kozmeticka': Icons.face_retouching_natural_outlined,
+  'prof_kozmeticka_maserka': Icons.spa_outlined,
   'prof_kadernicka': Icons.content_cut_outlined,
+  'prof_koloristka': Icons.palette_outlined,
   'prof_barberka': Icons.content_cut_outlined,
   'prof_vizazistka': Icons.brush_outlined,
   'prof_nechtarka': Icons.back_hand_outlined,
   'prof_pedikerka': Icons.spa_outlined,
   'prof_lash_stylistka': Icons.remove_red_eye_outlined,
+  'prof_laminacia_rias': Icons.remove_red_eye_outlined,
   'prof_brow_stylistka': Icons.architecture_outlined,
   'prof_skin_expert': Icons.face_outlined,
+  'prof_beauty_konzultantka': Icons.face_retouching_natural_outlined,
   'prof_permanentny_makeup': Icons.brush_outlined,
   'prof_piercer': Icons.radio_button_unchecked_outlined,
   'prof_spa_terapeutka': Icons.spa_outlined,
@@ -348,6 +382,10 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_hrnciar': Icons.circle_outlined,
   'prof_podkuvac_koni': Icons.pets_outlined,
   'prof_veterinar_hospodarske': Icons.pets_outlined,
+  'prof_strihac_oviec': Icons.content_cut_outlined,
+  'prof_kosikar': Icons.shopping_basket_outlined,
+  'prof_koziar': Icons.work_outline,
+  'prof_sindliar': Icons.roofing_outlined,
 
   // PROJEKTOVANIE A STAVEBNÉ SLUŽBY
   'prof_projektant': Icons.architecture_outlined,
@@ -358,6 +396,7 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_stavebny_inzinier': Icons.precision_manufacturing_outlined,
   'prof_energeticky_certifikator': Icons.energy_savings_leaf_outlined,
   'prof_technik_poziarnej_ochrany': Icons.fire_extinguisher_outlined,
+  'prof_ostatne': Icons.more_horiz_outlined,
 };
 
 class CraftsmanRegisterForm extends StatefulWidget {
@@ -376,6 +415,7 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
   final _phoneController       = TextEditingController();
   final _descriptionController = TextEditingController();
   final _hourlyRateController  = TextEditingController();
+  final BillingFormController _billing = BillingFormController();
 
   bool _isLoading       = false;
   bool _passwordVisible = false;
@@ -397,6 +437,7 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
     _nameController.dispose(); _cityController.dispose();
     _streetController.dispose(); _phoneController.dispose();
     _descriptionController.dispose(); _hourlyRateController.dispose();
+    _billing.dispose();
     super.dispose();
   }
 
@@ -444,6 +485,24 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
       return;
     }
 
+    // Telefón je povinný (využije sa aj na fakturačné údaje) a fakturačný
+    // formulár (IČO, DIČ, IBAN, súhlas so samofakturáciou) musí byť platný.
+    if (!BillingValidators.isValidPhone(_phoneController.text)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('billing_err_phone'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
+    _billing.phone.text = _phoneController.text.trim();
+    _billing.country = _selectedCountry;
+    _billing.countryCode = _selectedCountryCode;
+    if (!_billing.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('fillAllFields'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
+
     setState(() => _isLoading = true);
     try {
       final credential = await FirebaseAuth.instance
@@ -482,6 +541,23 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
         'referralCode':    _generateReferralCode(_nameController.text.trim()),
         'discountPercent': 0,
       });
+
+      // Fakturačné údaje — zlyhanie (napr. pravidlá Firestore) nesmie zhodiť
+      // registráciu; chýbajúce údaje si vypýta "brána" pri prvej zákazke.
+      try {
+        await BillingProfileService.save(
+          uid,
+          _billing.toProfile(
+            role: 'craftsman',
+            streetOverride: _streetController.text.trim(),
+            cityOverride: _cityController.text.trim(),
+            countryOverride: _selectedCountry,
+            countryCodeOverride: _selectedCountryCode,
+          ),
+        );
+      } catch (e) {
+        debugPrint('billing save failed: $e');
+      }
 
       await credential.user!.sendEmailVerification();
       await FirebaseAuth.instance.signOut();
@@ -594,7 +670,17 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
             onChanged: (val) => setState(() {
               _selectedCountry = val!;
               _selectedCountryCode = countryMap[val] ?? 'SK';
+              _billing.country = _selectedCountry;
+              _billing.countryCode = _selectedCountryCode;
             }),
+          ),
+          const SizedBox(height: 24),
+
+          BillingDetailsForm(
+            role: 'craftsman',
+            controller: _billing,
+            showAddress: false,
+            showPhone: false,
           ),
           const SizedBox(height: 24),
 

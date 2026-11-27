@@ -5,7 +5,7 @@ import '../models/wishlist_item.dart';
 import '../providers/wishlist_provider.dart';
 
 class WishlistButton extends StatefulWidget {
-  final WishlistType type;
+  final Object? type; // nepoužíva sa (zoznam želaní je len pre remeselníkov); ponechané pre staré volania
   final String targetId;
   final String targetName;
   final String? imageUrl;
@@ -14,7 +14,7 @@ class WishlistButton extends StatefulWidget {
 
   const WishlistButton({
     super.key,
-    required this.type,
+    this.type,
     required this.targetId,
     required this.targetName,
     this.imageUrl,
@@ -72,10 +72,9 @@ class _WishlistButtonState extends State<WishlistButton>
 
     // 3. Firestore na pozadí
     await provider.toggle(
-      type: widget.type,
-      targetId: widget.targetId,
-      targetName: widget.targetName,
-      imageUrl: widget.imageUrl,
+      craftsmanId: widget.targetId,
+      craftsmanName: widget.targetName,
+      craftsmanPhoto: widget.imageUrl,
     );
 
     if (!mounted) return;

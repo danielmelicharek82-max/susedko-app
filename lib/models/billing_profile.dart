@@ -18,6 +18,7 @@ class BillingProfile {
   final String street;
   final String city;
   final String zip;
+  final String state; // v60: stat/provincia (USA, Kanada)
   final String country;
   final String countryCode;
   final bool isCompany; // zákazník nakupuje ako firma; remeselník je vždy true
@@ -37,6 +38,7 @@ class BillingProfile {
     this.street = '',
     this.city = '',
     this.zip = '',
+    this.state = '',
     this.country = '',
     this.countryCode = 'SK',
     this.isCompany = false,
@@ -62,7 +64,10 @@ class BillingProfile {
     }
     if (!BillingValidators.isValidZip(zip, countryCode)) return false;
 
-    final needsCompanyData = forRole == 'craftsman' || isCompany;
+    // v58: USA/Kanada - bez EU poziadaviek (IČO/DIČ/IBAN/samofakturacia)
+    final northAmerica = countryCode == 'US' || countryCode == 'CA';
+    final needsCompanyData =
+        (forRole == 'craftsman' || isCompany) && !northAmerica;
     if (needsCompanyData) {
       if (!BillingValidators.isValidIco(ico, countryCode)) return false;
       if (!BillingValidators.isValidDic(dic, countryCode)) return false;
@@ -71,8 +76,14 @@ class BillingProfile {
       }
     }
     if (forRole == 'craftsman') {
-      if (!BillingValidators.isValidIban(iban)) return false;
-      if (!selfBillingConsent) return false;
+      // USA: IBAN sa nepoužíva (zákazník platí remeselníkovi priamo mimo appky)
+      if (!northAmerica) {
+        if (BillingValidators.needsIban(countryCode) &&
+            !BillingValidators.isValidIban(iban)) {
+          return false;
+        }
+        if (!selfBillingConsent) return false;
+      }
     }
     return true;
   }
@@ -85,6 +96,7 @@ class BillingProfile {
         'street': street,
         'city': city,
         'zip': zip,
+        'state': state,
         'country': country,
         'countryCode': countryCode,
         'isCompany': isCompany,
@@ -106,6 +118,7 @@ class BillingProfile {
       street: _s(m['street']),
       city: _s(m['city']),
       zip: _s(m['zip']),
+      state: _s(m['state']),
       country: _s(m['country']),
       countryCode: _s(m['countryCode']).isEmpty ? 'SK' : _s(m['countryCode']),
       isCompany: m['isCompany'] == true,

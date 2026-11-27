@@ -20,6 +20,7 @@ class BillingFormController {
   final TextEditingController street = TextEditingController();
   final TextEditingController city = TextEditingController();
   final TextEditingController zip = TextEditingController();
+  final TextEditingController state = TextEditingController(); // v60
   final TextEditingController ico = TextEditingController();
   final TextEditingController dic = TextEditingController();
   final TextEditingController icDph = TextEditingController();
@@ -41,6 +42,7 @@ class BillingFormController {
     street.text = p.street;
     city.text = p.city;
     zip.text = p.zip;
+    state.text = p.state;
     if (p.country.isNotEmpty) country = p.country;
     if (p.countryCode.isNotEmpty) countryCode = p.countryCode;
     isCompany = p.isCompany;
@@ -75,6 +77,10 @@ class BillingFormController {
       street: (streetOverride ?? street.text).trim(),
       city: (cityOverride ?? city.text).trim(),
       zip: zip.text.trim(),
+      state: (countryCodeOverride ?? countryCode) == 'US' ||
+              (countryCodeOverride ?? countryCode) == 'CA'
+          ? state.text.trim()
+          : '',
       country: (countryOverride ?? country).trim(),
       countryCode: countryCodeOverride ?? countryCode,
       isCompany: company,
@@ -95,6 +101,7 @@ class BillingFormController {
     street.dispose();
     city.dispose();
     zip.dispose();
+    state.dispose();
     ico.dispose();
     dic.dispose();
     icDph.dispose();
@@ -134,6 +141,30 @@ class BillingDetailsForm extends StatefulWidget {
 class _BillingDetailsFormState extends State<BillingDetailsForm> {
   BillingFormController get _c => widget.controller;
   bool get _isCraftsman => widget.role == 'craftsman';
+  // v60: USA/Kanada - bez IČO/DIČ/IBAN/samofakturacie, so statom/provinciou
+  bool get _na => _c.countryCode == 'US' || _c.countryCode == 'CA';
+
+  String _naT(String k) {
+    const m = <String, Map<String, String>>{
+      'state': {
+        'en': 'State / Province', 'sk': 'Štát / provincia',
+        'cs': 'Stát / provincie', 'de': 'Bundesstaat / Provinz',
+        'pl': 'Stan / prowincja', 'hu': 'Állam / tartomány',
+        'es': 'Estado / provincia',
+      },
+      'ein': {
+        'en': 'EIN / Business Number (optional)',
+        'sk': 'EIN / Business Number (nepovinné)',
+        'cs': 'EIN / Business Number (nepovinné)',
+        'de': 'EIN / Business Number (optional)',
+        'pl': 'EIN / Business Number (opcjonalnie)',
+        'hu': 'EIN / Business Number (nem kötelező)',
+        'es': 'EIN / Business Number (opcional)',
+      },
+    };
+    final l = Localizations.localeOf(context).languageCode;
+    return m[k]![l] ?? m[k]!['en']!;
+  }
 
   Widget _title(IconData icon, String text) => Row(children: [
         Container(
@@ -231,6 +262,9 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                 validator: BillingValidators.notEmpty),
             _field(_c.city, 'city'.tr(), Icons.location_city_outlined,
                 validator: BillingValidators.notEmpty),
+            if (_na)
+              _field(_c.state, _naT('state'), Icons.map_outlined,
+                  validator: BillingValidators.notEmpty),
           ],
 
           _field(
@@ -269,7 +303,10 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               ),
             ),
 
-          if (showCompany) ...[
+          if (showCompany && _na)
+            _field(_c.ico, _naT('ein'), Icons.numbers_outlined,
+                keyboardType: TextInputType.text),
+          if (showCompany && !_na) ...[
             _field(_c.ico, 'billing_ico'.tr(), Icons.numbers_outlined,
                 validator: (v) =>
                     BillingValidators.ico(v, countryCode: _c.countryCode),
@@ -298,13 +335,13 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               ),
           ],
 
-          if (_isCraftsman) ...[
+          if (_isCraftsman && !_na) ...[
             const SizedBox(height: 4),
             _field(
               _c.iban,
               'billing_iban'.tr(),
               Icons.account_balance_outlined,
-              validator: BillingValidators.iban,
+              validator: (v) => !BillingValidators.needsIban(_c.countryCode) ? null : BillingValidators.iban(v),
               capitalization: TextCapitalization.characters,
             ),
             FormField<bool>(
