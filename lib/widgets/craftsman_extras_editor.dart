@@ -9,6 +9,8 @@ import 'package:easy_localization/easy_localization.dart';
 import '../models/craftsman_extras.dart';
 import '../data/equipment_catalog.dart';
 import 'craftsman_extras_view.dart' show kLanguageNames;
+import 'package:firebase_auth/firebase_auth.dart';
+import '../services/billing_profile_service.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kCertTypes = [
@@ -37,6 +39,7 @@ class _CraftsmanExtrasEditorState extends State<CraftsmanExtrasEditor> {
   late final TextEditingController _radius;
   late final TextEditingController _years;
   late final TextEditingController _warranty;
+  bool? _vatPayer; // z fakturačných údajov (len na čítanie)
 
   @override
   void initState() {
@@ -46,6 +49,7 @@ class _CraftsmanExtrasEditorState extends State<CraftsmanExtrasEditor> {
     _radius   = TextEditingController(text: _e.serviceRadiusKm?.toString() ?? '');
     _years    = TextEditingController(text: _e.yearsExperience?.toString() ?? '');
     _warranty = TextEditingController(text: _e.warrantyMonths?.toString() ?? '');
+    _loadVat();
     // rodič drží referenciu na upravovanú kópiu
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onChanged(_e);
@@ -67,6 +71,31 @@ class _CraftsmanExtrasEditorState extends State<CraftsmanExtrasEditor> {
     final v = int.tryParse(s.trim());
     return (v == null || v < 0) ? null : v;
   }
+
+  Future<void> _loadVat() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      final p = await BillingProfileService.load(uid);
+      if (mounted) setState(() => _vatPayer = p?.vatPayer ?? false);
+    } catch (_) {}
+  }
+
+  Widget _vatRow() => _vatPayer == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text('ex_vat_payer_label'.tr(),
+                  style: const TextStyle(fontSize: 14))),
+              Text(_vatPayer! ? 'ex_vat_yes'.tr() : 'ex_vat_no'.tr(),
+                  style: const TextStyle(fontSize: 14,
+                      fontWeight: FontWeight.w600, color: _kPrimary)),
+            ]),
+            Text('ex_vat_payer_hint'.tr(), style: TextStyle(
+                fontSize: 12, color: Colors.grey.shade500)),
+          ]));
 
   Widget _title(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
@@ -164,7 +193,10 @@ class _CraftsmanExtrasEditorState extends State<CraftsmanExtrasEditor> {
               },
               child: Text('ex_cert_save'.tr())),
         ])));
-    nameC.dispose(); issuerC.dispose(); yearC.dispose(); validC.dispose();
+    // Uvoľni až po dobehnutí animácie zatvorenia dialógu (inak červená obrazovka '_dependents.isEmpty').
+    Future.delayed(const Duration(milliseconds: 600), () {
+      nameC.dispose(); issuerC.dispose(); yearC.dispose(); validC.dispose();
+    });
     if (!mounted) return;
     if (result != null) {
       _e.certificates.add(result);
@@ -212,6 +244,7 @@ class _CraftsmanExtrasEditorState extends State<CraftsmanExtrasEditor> {
           (v) => _e.freeInspection = v),
       _switch('ex_free_travel', _e.freeTravel, (v) => _e.freeTravel = v),
       _switch('ex_insured', _e.insured, (v) => _e.insured = v),
+      _vatRow(),
       const SizedBox(height: 12),
       _numField(_years, 'ex_years_experience', (v) => _e.yearsExperience = v),
       const SizedBox(height: 10),

@@ -14,7 +14,6 @@ import '../../services/work_order_service.dart';
 import '../chat_screen.dart';
 import '../auth/billing_profile_screen.dart';
 import 'commission_invoices_screen.dart';
-import '../../widgets/craftsman_invoice_box.dart';
 
 
 // ── Helper: čistá sadzba remeselníka (bez 10% poplatku platformy) ──────────
@@ -379,7 +378,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               _row(Icons.timer_outlined,
                   'workOrders_estimated_hours'.tr(namedArgs: {'hours': o.estimatedHours.toString()})),
             if (o.isFixed) _fixedPriceBox(o),
-            if (o.isFixed && o.contacts != null && o.status != WorkOrderStatus.cancelled)
+            if (o.contacts != null && o.status != WorkOrderStatus.cancelled)
               _contactBox(o),
             if (o.isFixed) _materialProofSection(o),
 
@@ -412,7 +411,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                             color: Colors.green.shade700,
                             fontWeight: FontWeight.w600)),
                     Text(
-                      'workOrders_logged_hours_detail'.tr(namedArgs: {'hours': o.loggedHours!.toStringAsFixed(1), 'rate': o.netHourlyRate?.toStringAsFixed(0) ?? '?', 'total': o.netTotal?.toStringAsFixed(2) ?? '?'}),
+                      'workOrders_logged_hours_detail'.tr(namedArgs: {'hours': o.loggedHours!.toStringAsFixed(1), 'rate': o.netHourlyRate?.toStringAsFixed(0) ?? '?', 'total': (o.netTotal?.toStringAsFixed(2) ?? '?') +
+                          (o.isCommission && o.workVatPercent > 0 ? ' ${'quote_without_vat'.tr()}' : '')}),
                       style: TextStyle(fontSize: 13,
                           color: Colors.green.shade800,
                           fontWeight: FontWeight.bold)),
@@ -455,7 +455,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                 // (samofakturácia vyžaduje IČO, DIČ, IBAN a súhlas).
                 if (await BillingProfileScreen.ensureReady(
                     context, 'craftsman')) {
-                  await WorkOrderService.confirm(o.id);
+                  await _acceptWithFee(o);
                 }
               }),
             const SizedBox(height: 8),
@@ -663,7 +663,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
 
       case WorkOrderStatus.paid:
       case WorkOrderStatus.completed:
-        return _withInvoiceBox(o, Container(
+        return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -687,12 +687,11 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                   style: TextStyle(fontWeight: FontWeight.bold,
                       fontSize: 14, color: Colors.green.shade800)),
               Text(
-                'vaša odmena: ${o.netTotal?.toStringAsFixed(2) ?? '?'} ${o.currencySymbol} '
-                'bolo úspešne uhradených.',
+                'workOrders_paid_reward'.tr(args: [o.netTotal?.toStringAsFixed(2) ?? '?']),
                 style: TextStyle(fontSize: 12,
                     color: Colors.green.shade700)),
             ])),
-          ])));
+          ]));
 
       case WorkOrderStatus.cancelled:
         return _cancelledDepositBox(o);
@@ -889,7 +888,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                     : Text('order_material_send_btn'.tr()))),
             ])));
       }));
-    amountCtrl.dispose();
+    // Uvoľni až po dobehnutí animácie zatvorenia (inak 'Failed assertion: _dependents.isEmpty').
+    Future.delayed(const Duration(milliseconds: 600), amountCtrl.dispose);
   }
 
   // ── Pevná cena: box s cenou, zálohou a odmenou ─────────────────────────────
@@ -1002,16 +1002,6 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           fullWidth: true),
       ]);
 
-  // v57-craftsman-invoice: pri zaplatenej zakazke v novom modeli ponukni vystavenie dokladu
-  Widget _withInvoiceBox(WorkOrder o, Widget child) {
-    if (!o.isCommission) return child;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      child,
-      const SizedBox(height: 10),
-      CraftsmanInvoiceBox(order: o),
-    ]);
-  }
-
   // ── NOVÝ MODEL (provízia): zákazník platí priamo remeselníkovi ────────────
   String _cmMoney(WorkOrder o, double v) =>
       '${v.toStringAsFixed(2)} ${o.currencySymbol}';
@@ -1026,7 +1016,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
             color: Colors.orange,
             title: 'cm_cr_deposit_title'.tr(),
             text: 'cm_cr_deposit_desc'.tr(namedArgs: {
-              'amount': _cmMoney(o, o.depositGross)})),
+              'amount': _cmMoney(o, o.depositGross) +
+                  (o.isCommission && o.workVatPercent > 0 ? ' ${'price_incl_vat'.tr()}' : '')})),
           const SizedBox(height: 10),
           _primaryBtn(
             label: 'cm_cr_deposit_btn'.tr(),
@@ -1041,7 +1032,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
         ]);
 
       case WorkOrderStatus.paymentDue:
-        final amount = o.isFixed ? (o.balanceGross ?? 0) : (o.calculatedTotal ?? 0);
+        final amount = o.isCommission
+            ? (o.isFixed ? (o.workBalanceGross ?? 0) : (o.workTotalGross ?? 0))
+            : (o.isFixed ? (o.balanceGross ?? 0) : (o.calculatedTotal ?? 0));
         final claimed = o.customerClaimedPaid;
         return Column(children: [
           if (o.paymentDisputeOpen)
@@ -1058,7 +1051,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               text: (claimed
                   ? (o.customerClaimedCash ? 'cm_cr_pay_claimed_cash' : 'cm_cr_pay_claimed')
                   : 'cm_cr_pay_desc').tr(
-                  namedArgs: {'amount': _cmMoney(o, amount)})),
+                  namedArgs: {'amount': _cmMoney(o, amount) +
+                      (o.isCommission && o.workVatPercent > 0 ? ' ${'price_incl_vat'.tr()}' : '')})),
           const SizedBox(height: 10),
           if (!o.paymentDisputeOpen)
             _primaryBtn(
@@ -1076,6 +1070,52 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
 
       default:
         return null;
+    }
+  }
+
+  /// Prijatie zákazky s poplatkom: najprv ukáže výšku poplatku, potom prijme.
+  /// Firma / SZČO: poplatok ide do týždennej faktúry. Súkromná osoba: platí
+  /// kartou hneď (Stripe PaymentSheet rieši WorkOrderService.confirm).
+  Future<void> _acceptWithFee(WorkOrder o) async {
+    try {
+      final p = await WorkOrderService.feePreview(o.id);
+      if (p.fee > 0) {
+        final sym = p.currency == 'EUR' ? '€' : p.currency;
+        final amount = p.payByCard ? p.gross : p.fee;
+        final txt = '${amount.toStringAsFixed(2)} $sym';
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('fee_accept_title'.tr()),
+            content: Text((p.payByCard
+                    ? 'fee_accept_body_card'
+                    : 'fee_accept_body')
+                .tr(args: [txt])),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text('cancel'.tr())),
+              ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text((p.payByCard
+                          ? 'fee_accept_pay'
+                          : 'fee_accept_confirm')
+                      .tr())),
+            ],
+          ),
+        );
+        if (ok != true) return;
+      }
+      await WorkOrderService.confirm(o.id);
+    } catch (e) {
+      final m = e.toString();
+      if (m.contains('PRIVATE_LIMIT_REACHED')) {
+        _cmSnack('private_limit_reached'.tr(), error: true);
+      } else if (m.contains('CRAFTSMAN_BLOCKED')) {
+        _cmSnack('cm_inv_blocked_desc'.tr(), error: true);
+      } else {
+        _cmSnack('${'error'.tr()}: $e', error: true);
+      }
     }
   }
 
@@ -1159,7 +1199,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               child: Text('cm_problem_send'.tr())),
         ]));
     final text = ctrl.text.trim();
-    ctrl.dispose();
+    // Uvoľni až po dobehnutí animácie zatvorenia (inak 'Failed assertion: _dependents.isEmpty').
+    Future.delayed(const Duration(milliseconds: 600), ctrl.dispose);
     if (send != true || text.length < 5) return;
     try {
       await WorkOrderService.reportPaymentProblem(o.id, text);
@@ -1708,8 +1749,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                       style: TextStyle(fontSize: 12,
                           color: Colors.grey.shade500)),
                   Text(
-                    '${log.hours?.toStringAsFixed(1)} hod'
-                    ' = ${netTotal?.toStringAsFixed(2) ?? '?'} € (vaša odmena)',
+                    'workOrders_hours_reward'.tr(args: [
+                      log.hours?.toStringAsFixed(1) ?? '?',
+                      netTotal?.toStringAsFixed(2) ?? '?']),
                     style: const TextStyle(fontSize: 18,
                         fontWeight: FontWeight.bold, color: _kPrimary)),
                 ])),
@@ -1947,8 +1989,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                       style: TextStyle(fontSize: 12,
                           color: Colors.grey.shade500)),
                   Text(
-                    '${o.loggedHours?.toStringAsFixed(1)} hod'
-                    ' = ${o.netTotal?.toStringAsFixed(2)} € (vaša odmena)',
+                    'workOrders_hours_reward'.tr(args: [
+                      o.loggedHours?.toStringAsFixed(1) ?? '?',
+                      o.netTotal?.toStringAsFixed(2) ?? '?']),
                     style: const TextStyle(fontSize: 18,
                         fontWeight: FontWeight.bold, color: _kPrimary)),
                 ])),

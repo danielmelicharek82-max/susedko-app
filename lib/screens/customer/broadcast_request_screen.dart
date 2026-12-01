@@ -16,6 +16,7 @@ import '../../models/service_request.dart';
 import '../../services/service_request_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'service_request_screen.dart'; // kProfessionCategories
+import '../../utils/provider_policy.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -50,6 +51,10 @@ class _BroadcastRequestScreenState
   late String _selectedCategory;
   String _selectedTimeframe = '1_3_months';
   bool _quoteRequired = false;
+  // Smie na dopyt odpovedať aj súkromná osoba (len malé práce)? Ponúka sa pri
+  // zapnutom config/pricing.privateProvidersEnabled.
+  bool _allowPrivate = false;
+  bool _privEnabled = false;
   DateTime? _quoteDeadline;
   // Podklad pre ponuku: 'documents' (priložené podklady) alebo 'inspection'.
   String _quoteBasis = 'documents';
@@ -104,6 +109,27 @@ class _BroadcastRequestScreenState
     }
   }
 
+  Future<void> _loadPrivateFlag() async {
+    try {
+      final d = await FirebaseFirestore.instance
+          .collection('config').doc('pricing').get();
+      final on = d.data()?['privateProvidersEnabled'] == true;
+      bool cur = false;
+      final r = widget.existingRequest;
+      if (r != null) {
+        final rd = await FirebaseFirestore.instance
+            .collection('service_requests').doc(r.id).get();
+        cur = rd.data()?['allowPrivate'] == true;
+      }
+      if (mounted) setState(() { _privEnabled = on; _allowPrivate = cur; });
+    } catch (_) {}
+  }
+
+  /// Hodnota, ktorá sa uloží: len ak je funkcia zapnutá a všetky vybrané
+  /// profesie sú povolené pre súkromné osoby.
+  bool get _allowPrivateEffective =>
+      _privEnabled && _allowPrivate && privateAllowedAll(_selectedProfessions);
+
   Future<void> _loadCustomerMarket() async {
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -137,6 +163,7 @@ class _BroadcastRequestScreenState
     }
     _loadFee();
     _loadCustomerMarket();
+    _loadPrivateFlag();
     if (r != null) {
       final existing = r.professions.isNotEmpty
           ? r.professions
@@ -176,15 +203,21 @@ class _BroadcastRequestScreenState
       _snack('inspection_docs_max'.tr(namedArgs: {'max': '$_kMaxDocs'}));
       return;
     }
-    final res = await FilePicker.pickFiles(
+    // file_picker v11 vracia FilePickerResult?, v12 už List<PlatformFile> –
+    // kód znesie obe verzie (rôzne stroje môžu mať rôzne verzie).
+    final dynamic raw = await FilePicker.pickFiles(
       allowMultiple: true,
       type: FileType.custom,
       allowedExtensions: const ['pdf', 'xls', 'xlsx', 'csv', 'doc', 'docx', 'jpg', 'jpeg', 'png'],
     );
-    if (res.isEmpty) return;
+    if (raw == null) return;
+    final List<PlatformFile> picked = raw is List
+        ? List<PlatformFile>.from(raw)
+        : List<PlatformFile>.from((raw as dynamic).files as List);
+    if (picked.isEmpty) return;
     var tooBig = false;
     setState(() {
-      for (final f in res.take(left)) {
+      for (final f in picked.take(left)) {
         if (f.path == null) continue;
         if (File(f.path!).lengthSync() > _kMaxDocBytes) { tooBig = true; continue; }
         _newDocs.add(f);
@@ -374,6 +407,7 @@ class _BroadcastRequestScreenState
           quoteBasis: _quoteBasis,
           documentUrls: allDocs,
           estimatedScope: _estimatedScope,
+          allowPrivate: _allowPrivateEffective,
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -406,7 +440,8 @@ class _BroadcastRequestScreenState
           type:          ServiceRequestType.broadcast,
           createdAt:     DateTime.now(),
         );
-        await ServiceRequestService.submitBroadcastRequest(request);
+        await ServiceRequestService.submitBroadcastRequest(request,
+            allowPrivate: _allowPrivateEffective);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text('broadcastRequest_success'.tr()),
@@ -674,6 +709,22 @@ class _BroadcastRequestScreenState
                         ],
                       ])));
                 }).toList()),
+              if (_privEnabled &&
+                  privateAllowedAll(_selectedProfessions)) ...[
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: _kPrimary,
+                  value: _allowPrivate,
+                  onChanged: (v) => setState(() => _allowPrivate = v),
+                  title: Text('allow_private_title'.tr(),
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  subtitle: Text('allow_private_desc'.tr(),
+                      style: TextStyle(
+                          fontSize: 12, color: Colors.grey.shade600)),
+                ),
+              ],
               const SizedBox(height: 20),
 
               // ── Category (viazaná na primárnu profesiu) ────────────

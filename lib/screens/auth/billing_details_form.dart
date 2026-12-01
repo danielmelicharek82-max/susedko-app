@@ -20,7 +20,6 @@ class BillingFormController {
   final TextEditingController street = TextEditingController();
   final TextEditingController city = TextEditingController();
   final TextEditingController zip = TextEditingController();
-  final TextEditingController state = TextEditingController(); // v60
   final TextEditingController ico = TextEditingController();
   final TextEditingController dic = TextEditingController();
   final TextEditingController icDph = TextEditingController();
@@ -30,6 +29,8 @@ class BillingFormController {
   String country = 'Slovakia';
   String countryCode = 'SK';
   bool isCompany = false;
+  /// Remeselník: 'company' | 'sole_trader' | 'private'.
+  String providerType = 'company';
   bool vatPayer = false;
   bool selfBillingConsent = false;
 
@@ -42,10 +43,10 @@ class BillingFormController {
     street.text = p.street;
     city.text = p.city;
     zip.text = p.zip;
-    state.text = p.state;
     if (p.country.isNotEmpty) country = p.country;
     if (p.countryCode.isNotEmpty) countryCode = p.countryCode;
     isCompany = p.isCompany;
+    providerType = p.providerType;
     ico.text = p.ico;
     dic.text = p.dic;
     vatPayer = p.vatPayer;
@@ -65,7 +66,8 @@ class BillingFormController {
     String? countryCodeOverride,
   }) {
     final isCraftsman = role == 'craftsman';
-    final company = isCraftsman ? true : isCompany;
+    final isPrivate = isCraftsman && providerType == 'private';
+    final company = isCraftsman ? !isPrivate : isCompany;
     final name =
         (company ? legalName.text : (fallbackName ?? legalName.text)).trim();
     final vat = company && vatPayer;
@@ -77,13 +79,10 @@ class BillingFormController {
       street: (streetOverride ?? street.text).trim(),
       city: (cityOverride ?? city.text).trim(),
       zip: zip.text.trim(),
-      state: (countryCodeOverride ?? countryCode) == 'US' ||
-              (countryCodeOverride ?? countryCode) == 'CA'
-          ? state.text.trim()
-          : '',
       country: (countryOverride ?? country).trim(),
       countryCode: countryCodeOverride ?? countryCode,
       isCompany: company,
+      providerType: isCraftsman ? providerType : 'company',
       ico: company ? ico.text.trim() : '',
       dic: company ? dic.text.trim() : '',
       vatPayer: vat,
@@ -91,7 +90,7 @@ class BillingFormController {
       iban: isCraftsman
           ? iban.text.replaceAll(RegExp(r'\s+'), '').toUpperCase()
           : '',
-      selfBillingConsent: isCraftsman ? selfBillingConsent : false,
+      selfBillingConsent: isCraftsman && !isPrivate ? selfBillingConsent : false,
     );
   }
 
@@ -101,7 +100,6 @@ class BillingFormController {
     street.dispose();
     city.dispose();
     zip.dispose();
-    state.dispose();
     ico.dispose();
     dic.dispose();
     icDph.dispose();
@@ -120,6 +118,12 @@ class BillingDetailsForm extends StatefulWidget {
   /// false = telefón sa pýta inde (napr. registrácia remeselníka).
   final bool showPhone;
 
+  /// Ponúknuť remeselníkovi voľbu "súkromná osoba" (config/pricing.privateProvidersEnabled).
+  final bool allowPrivate;
+
+  /// Zavolá sa po zmene typu poskytovateľa (rodič si prekreslí napr. zoznam profesií).
+  final VoidCallback? onProviderTypeChanged;
+
   /// Zoznam krajín — potrebný len pri showAddress: true.
   final List<String> countryNames;
   final Map<String, String> countryMap;
@@ -130,6 +134,8 @@ class BillingDetailsForm extends StatefulWidget {
     required this.controller,
     this.showAddress = true,
     this.showPhone = true,
+    this.allowPrivate = false,
+    this.onProviderTypeChanged,
     this.countryNames = const [],
     this.countryMap = const {},
   });
@@ -141,30 +147,7 @@ class BillingDetailsForm extends StatefulWidget {
 class _BillingDetailsFormState extends State<BillingDetailsForm> {
   BillingFormController get _c => widget.controller;
   bool get _isCraftsman => widget.role == 'craftsman';
-  // v60: USA/Kanada - bez IČO/DIČ/IBAN/samofakturacie, so statom/provinciou
-  bool get _na => _c.countryCode == 'US' || _c.countryCode == 'CA';
-
-  String _naT(String k) {
-    const m = <String, Map<String, String>>{
-      'state': {
-        'en': 'State / Province', 'sk': 'Štát / provincia',
-        'cs': 'Stát / provincie', 'de': 'Bundesstaat / Provinz',
-        'pl': 'Stan / prowincja', 'hu': 'Állam / tartomány',
-        'es': 'Estado / provincia',
-      },
-      'ein': {
-        'en': 'EIN / Business Number (optional)',
-        'sk': 'EIN / Business Number (nepovinné)',
-        'cs': 'EIN / Business Number (nepovinné)',
-        'de': 'EIN / Business Number (optional)',
-        'pl': 'EIN / Business Number (opcjonalnie)',
-        'hu': 'EIN / Business Number (nem kötelező)',
-        'es': 'EIN / Business Number (opcional)',
-      },
-    };
-    final l = Localizations.localeOf(context).languageCode;
-    return m[k]![l] ?? m[k]!['en']!;
-  }
+  bool get _isPrivate => _isCraftsman && _c.providerType == 'private';
 
   Widget _title(IconData icon, String text) => Row(children: [
         Container(
@@ -213,7 +196,7 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
 
   @override
   Widget build(BuildContext context) {
-    final showCompany = _isCraftsman || _c.isCompany;
+    final showCompany = (_isCraftsman && !_isPrivate) || (!_isCraftsman && _c.isCompany);
     final showLegalName = widget.showAddress || showCompany;
 
     return Form(
@@ -231,6 +214,38 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                 fontSize: 13, color: Colors.grey.shade600, height: 1.4),
           ),
           const SizedBox(height: 14),
+
+          // Remeselník: firma / živnostník / (ak je povolené) súkromná osoba
+          if (_isCraftsman) ...[
+            Text('provider_type_title'.tr(),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final t in [
+                'company',
+                'sole_trader',
+                if (widget.allowPrivate || _c.providerType == 'private') 'private',
+              ])
+                ChoiceChip(
+                  label: Text('provider_$t'.tr()),
+                  selected: _c.providerType == t,
+                  selectedColor: _kPrimary.withOpacity(0.15),
+                  onSelected: (_) {
+                    setState(() => _c.providerType = t);
+                    widget.onProviderTypeChanged?.call();
+                  },
+                ),
+            ]),
+            if (_isPrivate)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('provider_private_hint'.tr(),
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
+              ),
+            const SizedBox(height: 14),
+          ],
 
           if (widget.showPhone)
             _field(_c.phone, 'billing_phone'.tr(), Icons.phone_outlined,
@@ -262,9 +277,6 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                 validator: BillingValidators.notEmpty),
             _field(_c.city, 'city'.tr(), Icons.location_city_outlined,
                 validator: BillingValidators.notEmpty),
-            if (_na)
-              _field(_c.state, _naT('state'), Icons.map_outlined,
-                  validator: BillingValidators.notEmpty),
           ],
 
           _field(
@@ -303,10 +315,7 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               ),
             ),
 
-          if (showCompany && _na)
-            _field(_c.ico, _naT('ein'), Icons.numbers_outlined,
-                keyboardType: TextInputType.text),
-          if (showCompany && !_na) ...[
+          if (showCompany) ...[
             _field(_c.ico, 'billing_ico'.tr(), Icons.numbers_outlined,
                 validator: (v) =>
                     BillingValidators.ico(v, countryCode: _c.countryCode),
@@ -335,7 +344,7 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               ),
           ],
 
-          if (_isCraftsman && !_na) ...[
+          if (_isCraftsman) ...[
             const SizedBox(height: 4),
             _field(
               _c.iban,
@@ -344,7 +353,7 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               validator: (v) => !BillingValidators.needsIban(_c.countryCode) ? null : BillingValidators.iban(v),
               capitalization: TextCapitalization.characters,
             ),
-            FormField<bool>(
+            if (!_isPrivate) FormField<bool>(
               validator: (_) => _c.selfBillingConsent
                   ? null
                   : 'billing_consent_required'.tr(),

@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../../models/billing_profile.dart';
 import '../../services/billing_profile_service.dart';
@@ -168,11 +169,38 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
     try {
       final profile = _c.toProfile(role: widget.role);
       await BillingProfileService.save(uid, profile, previous: _previous);
+      // Remeselník s IČ DPH: overenie vo VIES (výsledok sa uloží na server ako doklad).
+      String? viesKey;
+      if (widget.role == 'craftsman' &&
+          profile.vatPayer &&
+          profile.icDph.isNotEmpty) {
+        try {
+          final r = await FirebaseFunctions.instanceFor(region: 'europe-west1')
+              .httpsCallable('verifyMyVatId')
+              .call();
+          final v = (r.data is Map) ? (r.data as Map)['valid'] : null;
+          viesKey = v == true
+              ? 'billing_vies_ok'
+              : (v == false ? 'billing_vies_invalid' : 'billing_vies_unavailable');
+        } on FirebaseFunctionsException catch (e) {
+          viesKey = e.code == 'invalid-argument'
+              ? 'billing_vies_invalid'
+              : 'billing_vies_unavailable';
+        } catch (_) {
+          viesKey = 'billing_vies_unavailable';
+        }
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('billing_saved'.tr()),
-          backgroundColor: Colors.green,
+          content: Text(viesKey == null
+              ? 'billing_saved'.tr()
+              : '${'billing_saved'.tr()}\n${viesKey.tr()}'),
+          backgroundColor:
+              (viesKey == null || viesKey == 'billing_vies_ok')
+                  ? Colors.green
+                  : Colors.orange.shade800,
+          duration: const Duration(seconds: 5),
         ),
       );
       Navigator.pop(context, true);

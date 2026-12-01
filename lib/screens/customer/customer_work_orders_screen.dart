@@ -761,10 +761,6 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               }),
           ]),
         ],
-        // v49-cash
-        const SizedBox(height: 8),
-        Text('cm_cash_hint'.tr(),
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.4)),
       ]));
   }
 
@@ -817,7 +813,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
           color: Colors.orange,
           icon: Icons.hourglass_top_rounded,
           title: 'cm_claimed_title'.tr(),
-          text: (o.customerClaimedCash ? 'cm_claimed_cash_desc' : 'cm_claimed_desc').tr()));
+          text: 'cm_claimed_desc'.tr()));
         w.add(const SizedBox(height: 8));
         w.add(_outlineBtn(
           label: 'cm_withdraw_btn'.tr(),
@@ -853,24 +849,21 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
   }
 
   Future<void> _cmClaimPaid(WorkOrder o, double amount) async {
-    // v49-cash: zákazník vyberie, ako zaplatil
-    final method = await showDialog<String>(
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('cm_claim_method_title'.tr()),
+        title: Text('cm_claim_confirm_title'.tr()),
         content: Text('cm_claim_confirm_desc'.tr(
             namedArgs: {'amount': _cmMoney(o, amount)})),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx),
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
               child: Text('cancel'.tr())),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'transfer'),
-              child: Text('cm_paid_transfer_btn'.tr())),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'cash'),
-              child: Text('cm_paid_cash_btn'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('cm_paid_btn'.tr())),
         ]));
-    if (method == null) return;
+    if (ok != true) return;
     try {
-      await WorkOrderService.claimPaymentSent(o.id, method: method);
+      await WorkOrderService.claimPaymentSent(o.id);
     } catch (e) {
       _cmSnack('${'error'.tr()}: $e', error: true);
     }
@@ -912,7 +905,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               child: Text('cm_problem_send'.tr())),
         ]));
     final text = ctrl.text.trim();
-    ctrl.dispose();
+    // Uvoľni až po dobehnutí animácie zatvorenia (inak 'Failed assertion: _dependents.isEmpty').
+    Future.delayed(const Duration(milliseconds: 600), ctrl.dispose);
     if (send != true || text.length < 5) return;
     try {
       await WorkOrderService.reportPaymentProblem(o.id, text);

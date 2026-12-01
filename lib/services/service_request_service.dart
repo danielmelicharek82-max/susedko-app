@@ -7,6 +7,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/service_request.dart';
 import '../models/quote.dart';
 import 'package:async/async.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../utils/provider_policy.dart';
 
 class ServiceRequestService {
   static final _db = FirebaseFirestore.instance;
@@ -18,10 +20,12 @@ class ServiceRequestService {
   }
 
   // ── Broadcast request (všetci v kategórii) ────────────────────────────────
-  static Future<void> submitBroadcastRequest(ServiceRequest request) async {
+  static Future<void> submitBroadcastRequest(ServiceRequest request,
+      {bool allowPrivate = false}) async {
     await _db.collection(_col).add({
       ...request.toMap(),
       'market': request.market, // v45-market: trh zvolený zákazníkom
+      'allowPrivate': allowPrivate, // smie odpovedať aj súkromná osoba
       'type':   'broadcast',
       'status': 'open',
       'craftsmanId':   null,
@@ -48,6 +52,7 @@ class ServiceRequestService {
     String quoteBasis = 'documents',
     List<Map<String, String>> documentUrls = const [],
     String? estimatedScope,
+    bool? allowPrivate,
   }) async {
     assert(professions.isNotEmpty && professions.length <= 3,
         'professions must contain between 1 and 3 items');
@@ -69,6 +74,7 @@ class ServiceRequestService {
       'quoteBasis': quoteRequired ? quoteBasis : null,
       'documentUrls': documentUrls,
       'estimatedScope': quoteRequired ? null : estimatedScope,
+      if (allowPrivate != null) 'allowPrivate': allowPrivate,
     });
   }
 
@@ -219,8 +225,50 @@ class ServiceRequestService {
   // Dopyty vytvorené pred zavedením viacnásobných profesií majú len singulárne
   // pole 'profession' (bez 'professions'), preto bežia OBIDVE query varianty
   // súčasne a výsledky sa zlúčia a deduplikujú podľa id.
-  static Stream<List<ServiceRequest>> watchOpenRequests(List<String> professions) {
-    if (professions.isEmpty) return const Stream.empty();
+  static bool? _privateProviderCache;
+  static String? _privateProviderUid;
+
+  /// Je prihlásený remeselník súkromná osoba? (craftsmen/{uid}.providerType)
+  static Future<bool> _isPrivateProvider() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return false;
+    if (_privateProviderUid == uid && _privateProviderCache != null) {
+      return _privateProviderCache!;
+    }
+    var priv = false;
+    try {
+      final d = await _db.collection('craftsmen').doc(uid).get();
+      priv = d.data()?['providerType'] == 'private';
+    } catch (_) {}
+    _privateProviderUid = uid;
+    _privateProviderCache = priv;
+    return priv;
+  }
+
+  /// Súkromná osoba vidí len dopyty, kde zákazník dovolil súkromné osoby
+  /// a všetky profesie dopytu sú povolené (skupiny B/C).
+  static List<QueryDocumentSnapshot<Map<String, dynamic>>> _filterDocs(
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, bool priv) {
+    if (!priv) return docs;
+    return docs.where((d) {
+      final m = d.data();
+      if (m['allowPrivate'] != true) return false;
+      final list = (m['professions'] is List && (m['professions'] as List).isNotEmpty)
+          ? (m['professions'] as List).map((e) => e.toString()).toList()
+          : [(m['profession'] ?? '').toString()];
+      return privateAllowedAll(list);
+    }).toList();
+  }
+
+  static Stream<List<ServiceRequest>> watchOpenRequests(
+      List<String> professions) async* {
+    if (professions.isEmpty) return;
+    final priv = await _isPrivateProvider();
+    yield* _watchOpenRequestsRaw(professions, priv);
+  }
+
+  static Stream<List<ServiceRequest>> _watchOpenRequestsRaw(
+      List<String> professions, bool priv) {
 
     final chunks = _chunks(professions, 10);
 
@@ -231,7 +279,7 @@ class ServiceRequestService {
         .where('profession', whereIn: chunk)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((s) => s.docs.map(ServiceRequest.fromFirestore).toList()));
+        .map((s) => _filterDocs(s.docs, priv).map(ServiceRequest.fromFirestore).toList()));
 
     final multiStreams = chunks.map((chunk) => _db
         .collection(_col)
@@ -240,7 +288,7 @@ class ServiceRequestService {
         .where('professions', arrayContainsAny: chunk)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((s) => s.docs.map(ServiceRequest.fromFirestore).toList()));
+        .map((s) => _filterDocs(s.docs, priv).map(ServiceRequest.fromFirestore).toList()));
 
     // Zlúčime všetky streamy (legacy + nové) do jedného
     return StreamZip([...legacyStreams, ...multiStreams]).map((lists) {

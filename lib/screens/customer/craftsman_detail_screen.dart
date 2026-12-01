@@ -65,8 +65,8 @@ class _CraftsmanDetailScreenState
     final professions = c.skills.isNotEmpty
         ? c.skills.map((s) => s.startsWith('prof_') ? s.tr() : s).join(', ')
         : (c.profession.startsWith('prof_') ? c.profession.tr() : c.profession);
-    final rate = c.displayRate != null
-        ? '\n💶 ${c.displayRate!.toStringAsFixed(0)} ${c.currencySymbol}/h' : '';
+    final rate = c.displayRateForCustomer != null
+        ? '\n💶 ${c.displayRateForCustomer!.toStringAsFixed(0)} ${c.currencySymbol}/h${c.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''}' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n$professions$city$rate\n\n'
         '⭐ ${c.rating.toStringAsFixed(1)}/5.0\n\n📲 Susedko';
@@ -76,7 +76,7 @@ class _CraftsmanDetailScreenState
   @override
   Widget build(BuildContext context) {
     final c = widget.craftsman;
-    final displayRate = c.displayRate;
+    final displayRate = c.displayRateForCustomer;
     final profLabel = c.profession.startsWith('prof_')
         ? c.profession.tr() : c.profession;
 
@@ -194,7 +194,8 @@ class _CraftsmanDetailScreenState
                       icon: Icons.euro_rounded,
                       iconColor: _kPrimary,
                       value: '${displayRate.toStringAsFixed(0)} ${c.currencySymbol}',
-                      label: 'craftsmanDetail_per_hour'.tr())),
+                      label: 'craftsmanDetail_per_hour'.tr() +
+                          (c.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''))),
                   if (c.isVerified) ...[
                     Container(width: 1, height: 50,
                         color: Colors.grey.shade200),
@@ -230,6 +231,24 @@ class _CraftsmanDetailScreenState
                             color: Colors.grey.shade700, fontSize: 14)),
                   ])),
               const SizedBox(height: 14),
+
+              if (c.isPrivate) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.07),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.orange.withOpacity(0.3))),
+                  child: Row(children: [
+                    Icon(Icons.person_outline_rounded,
+                        size: 18, color: Colors.orange.shade800),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text('private_badge_detail'.tr(),
+                        style: TextStyle(fontSize: 12, height: 1.4,
+                            color: Colors.orange.shade900))),
+                  ])),
+                const SizedBox(height: 14),
+              ],
 
               // ── Payment info banner ───────────────────────────────────
               Container(

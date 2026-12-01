@@ -7,6 +7,8 @@ import 'dart:math';
 import '../../utils/countries.dart';
 import '../../services/billing_profile_service.dart';
 import 'billing_details_form.dart';
+import '../../widgets/legal_consent_checkbox.dart';
+import '../../utils/legal.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -27,6 +29,7 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
 
   bool isLoading = false;
   bool _passwordVisible = false;
+  bool _acceptedTerms = false;
 
   late final List<String> countryNames;
   String selectedCountry = 'Slovakia';
@@ -89,6 +92,13 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
       return;
     }
 
+    if (!_acceptedTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('legal_consent_required'.tr())),
+      );
+      return;
+    }
+
     setState(() => isLoading = true);
 
     try {
@@ -113,6 +123,8 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
         "email": emailController.text.trim(),
         "role": "customer",
         "createdAt": Timestamp.now(),
+        "termsAcceptedAt": FieldValue.serverTimestamp(),
+        "termsVersion": kTermsVersion,
       });
 
       // Fakturačné údaje — zlyhanie (napr. pravidlá Firestore) nesmie zhodiť
@@ -275,6 +287,11 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
               showPhone: true,
             ),
 
+            const SizedBox(height: 20),
+            LegalConsentCheckbox(
+              value: _acceptedTerms,
+              onChanged: (v) => setState(() => _acceptedTerms = v),
+            ),
             const SizedBox(height: 28),
             isLoading
                 ? const Center(

@@ -31,6 +31,7 @@ class Craftsman {
   final DateTime? createdAt;
   final String market; // 'SK' | 'CZ' (podľa krajiny remeselníka)
   final bool vatPayer; // platiteľ DPH (server kopíruje z fakturačných údajov)
+  final String providerType; // 'company' | 'sole_trader' | 'private' (server kopíruje z fakturačných údajov)
 
   Craftsman({
     required this.id,
@@ -54,8 +55,12 @@ class Craftsman {
     this.createdAt,
     this.market = 'SK',
     this.vatPayer = false,
+    this.providerType = 'company',
     CraftsmanExtras? extras,
   }) : extras = extras ?? CraftsmanExtras();
+
+  /// Súkromná osoba (bez živnosti) — zobrazuje sa s odznakom.
+  bool get isPrivate => providerType == 'private';
 
   /// Symbol meny trhu remeselníka (€ / Kč).
   String get currencySymbol => Markets.of(market).symbol;
@@ -155,6 +160,7 @@ class Craftsman {
           ? (map['createdAt'] as Timestamp).toDate() : null,
       market:           Markets.of((map['market'] ?? map['countryCode']) as String?).code,
       vatPayer:         map['vatPayer'] == true,
+      providerType:     (map['providerType'] as String?) ?? 'company',
     );
   }
 
@@ -190,6 +196,7 @@ class Craftsman {
       createdAt: createdAt,
       market: market,
       vatPayer: vatPayer,
+      providerType: providerType,
     );
   }
 }

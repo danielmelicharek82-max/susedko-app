@@ -22,6 +22,9 @@ class BillingProfile {
   final String country;
   final String countryCode;
   final bool isCompany; // zákazník nakupuje ako firma; remeselník je vždy true
+  /// Typ poskytovateľa: 'company' | 'sole_trader' | 'private'. Predvolene
+  /// 'company' (existujúci remeselníci). 'private' = súkromná osoba (etapa 2).
+  final String providerType;
   final String ico;
   final String dic;
   final bool vatPayer;
@@ -42,6 +45,7 @@ class BillingProfile {
     this.country = '',
     this.countryCode = 'SK',
     this.isCompany = false,
+    this.providerType = 'company',
     this.ico = '',
     this.dic = '',
     this.vatPayer = false,
@@ -67,7 +71,8 @@ class BillingProfile {
     // v58: USA/Kanada - bez EU poziadaviek (IČO/DIČ/IBAN/samofakturacia)
     final northAmerica = countryCode == 'US' || countryCode == 'CA';
     final needsCompanyData =
-        (forRole == 'craftsman' || isCompany) && !northAmerica;
+        ((forRole == 'craftsman' && providerType != 'private') || isCompany) &&
+            !northAmerica;
     if (needsCompanyData) {
       if (!BillingValidators.isValidIco(ico, countryCode)) return false;
       if (!BillingValidators.isValidDic(dic, countryCode)) return false;
@@ -82,7 +87,8 @@ class BillingProfile {
             !BillingValidators.isValidIban(iban)) {
           return false;
         }
-        if (!selfBillingConsent) return false;
+        // Súkromná osoba nedostáva samofakturované doklady → súhlas nepotrebuje.
+        if (providerType != 'private' && !selfBillingConsent) return false;
       }
     }
     return true;
@@ -100,6 +106,7 @@ class BillingProfile {
         'country': country,
         'countryCode': countryCode,
         'isCompany': isCompany,
+        'providerType': providerType,
         'ico': ico,
         'dic': dic,
         'vatPayer': vatPayer,
@@ -122,6 +129,7 @@ class BillingProfile {
       country: _s(m['country']),
       countryCode: _s(m['countryCode']).isEmpty ? 'SK' : _s(m['countryCode']),
       isCompany: m['isCompany'] == true,
+      providerType: _s(m['providerType']).isEmpty ? 'company' : _s(m['providerType']),
       ico: _s(m['ico']),
       dic: _s(m['dic']),
       vatPayer: m['vatPayer'] == true,

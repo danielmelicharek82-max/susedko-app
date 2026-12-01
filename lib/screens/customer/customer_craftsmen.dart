@@ -823,6 +823,16 @@ class _CraftsmanCard extends StatelessWidget {
                     fontWeight: FontWeight.bold, fontSize: 15,
                     color: Color(0xFF1E293B)),
                     overflow: TextOverflow.ellipsis)),
+                if (craftsman.isPrivate)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10)),
+                    child: Text('provider_private'.tr(), style: TextStyle(
+                        fontSize: 10, fontWeight: FontWeight.w600,
+                        color: Colors.orange.shade800))),
                 if (craftsman.isVerified)
                   Container(
                     padding: const EdgeInsets.all(3),

@@ -223,6 +223,9 @@ class WorkOrder {
   final Map<String, dynamic>? payTo;  // {iban, name} remeselníka
   // v49-cash: čo zákazník uviedol pri "zaplatil som": 'transfer' | 'cash'
   final String? customerClaimedMethod;
+  /// DPH (v %), ktorú remeselník-platiteľ pripočíta k svojej cene (nový model).
+  /// Len na zobrazenie zákazníkovi; zapisuje server. Chýbajúce = 0.
+  final double workVatPercent;
 
   WorkOrder({
     required this.id,
@@ -283,6 +286,7 @@ class WorkOrder {
     this.paymentDisputeOpen = false,
     this.payTo,
     this.customerClaimedMethod,
+    this.workVatPercent = 0,
   });
 
   // ── Pevná cena ──────────────────────────────────────────────────────────
@@ -322,6 +326,33 @@ class WorkOrder {
     if (c == null) return null;
     final m = c[forCustomer ? 'customer' : 'craftsman'];
     return m is Map ? Map<String, dynamic>.from(m) : null;
+  }
+
+  static double _r2(double v) => (v * 100).roundToDouble() / 100;
+
+  /// Cena práce s DPH remeselníka-platiteľa (nový model). Bez DPH = [calculatedTotal].
+  double? get workTotalGross {
+    final net = calculatedTotal;
+    if (net == null) return null;
+    if (!isCommission || workVatPercent <= 0) return net;
+    return _r2(net * (1 + workVatPercent / 100));
+  }
+
+  /// DPH remeselníka-platiteľa z ceny práce (0, ak nie je platiteľ).
+  double get workVatAmount {
+    final net = calculatedTotal ?? 0;
+    if (!isCommission || workVatPercent <= 0) return 0;
+    return _r2(net * workVatPercent / 100);
+  }
+
+  /// Doplatok pre zákazníka v novom modeli: cena s DPH − zaplatená záloha − obhliadka.
+  double? get workBalanceGross {
+    if (!isCommission || workVatPercent <= 0) return balanceGross;
+    final total = workTotalGross;
+    if (total == null) return null;
+    final paid = depositStatus == 'paid' ? depositGross : 0;
+    final v = _r2(total - paid - inspectionCredit);
+    return v < 0 ? 0 : v;
   }
 
   double? get calculatedTotal {
@@ -530,6 +561,7 @@ class WorkOrder {
       paymentDisputeOpen: map['paymentDisputeOpen'] == true,
       payTo: map['payTo'] is Map ? Map<String, dynamic>.from(map['payTo']) : null,
       customerClaimedMethod: map['customerClaimedMethod'] as String?,
+      workVatPercent: (map['workVatPercent'] as num?)?.toDouble() ?? 0,
     );
   }
 
@@ -594,6 +626,7 @@ class WorkOrder {
       customerPaidClaimAt: customerPaidClaimAt, paymentConfirmedBy: paymentConfirmedBy,
       paymentDisputeOpen: paymentDisputeOpen, payTo: payTo,
       customerClaimedMethod: customerClaimedMethod,
+      workVatPercent: workVatPercent,
     );
   }
 }

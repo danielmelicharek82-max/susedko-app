@@ -25,7 +25,6 @@ import 'package:provider/provider.dart';
 import '../../providers/geo_provider.dart';
 import '../../providers/wishlist_provider.dart';
 import '../customer/customer_home.dart';
-import '../../services/app_review_service.dart';
 import '../../widgets/app_review_tile.dart';
 
 const _kPrimary = Color(0xFF2563EB);
@@ -63,9 +62,9 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
   void initState() {
     super.initState();
     _loadProfile();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppReviewService.maybeAsk(context);
-    });
+    // Pravidlá cien (provízia vs. prirážka) znova načítaj zo servera, aby text pod
+    // hodinovkou nezostal na predvolenej hodnote, ak štartové načítanie zlyhalo.
+    Pricing.load().then((_) { if (mounted) setState(() {}); });
   }
 
   @override
@@ -228,6 +227,14 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     if (_selectedProfessions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('selectAtLeastOneProfession'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
+    // Hodinová sadzba je povinná (bez nej remeselník nemôže poslať ponuku ani záujem).
+    final _rateCheck = double.tryParse(_hourlyRateController.text.trim());
+    if (_rateCheck == null || _rateCheck <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('hourlyRateRequired'.tr()),
           backgroundColor: Colors.orange));
       return;
     }

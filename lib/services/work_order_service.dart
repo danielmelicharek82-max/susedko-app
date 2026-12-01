@@ -3,6 +3,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter_stripe/flutter_stripe.dart';
 import '../models/work_order.dart';
 import '../models/weekly_invoice.dart'; // InvoicePeriod
 
@@ -97,10 +99,58 @@ class WorkOrderService {
   }
 
   // ── CONFIRM ───────────────────────────────────────────────────────────────
+  // Prijatie ide cez server (callable confirmWorkOrder): pri zákazkách s pevným
+  // poplatkom za prijatie ho server vypočíta a zapíše; klient to nesmie urobiť sám.
   static Future<void> confirm(String id) async {
-    await _db.collection(_col).doc(id).update({
-      'status': WorkOrderStatus.confirmed.name,
-    });
+    final r = await _callCmResult('confirmWorkOrder', {'orderId': id});
+    if (r['payByCard'] == true) {
+      // Súkromná osoba: poplatok za prijatie sa platí kartou hneď; zákazka sa
+      // prijme až po úspešnej platbe (server si platbu overí u Stripe).
+      final secret = r['clientSecret'] as String?;
+      if (secret == null) throw Exception('PAYMENT_FAILED');
+      try {
+        await Stripe.instance.initPaymentSheet(
+          paymentSheetParameters: SetupPaymentSheetParameters(
+            paymentIntentClientSecret: secret,
+            merchantDisplayName: 'Susedko s.r.o.',
+            style: ThemeMode.system,
+          ),
+        );
+        await Stripe.instance.presentPaymentSheet();
+      } on StripeException catch (e) {
+        if (e.error.code == FailureCode.Canceled) return; // zrušené používateľom
+        throw Exception(e.error.localizedMessage ?? 'PAYMENT_FAILED');
+      }
+      await _callCmResult('finalizeAcceptanceFee', {'orderId': id});
+    }
+  }
+
+  /// Výška poplatku za prijatie (bez zápisu). fee == 0 → zákazka je bez poplatku.
+  static Future<({double fee, double gross, String currency, bool payByCard})> feePreview(
+      String id) async {
+    final r = await _callCmResult(
+        'confirmWorkOrder', {'orderId': id, 'dryRun': true});
+    double d(Object? v) => (v is num) ? v.toDouble() : 0;
+    return (
+      fee: d(r['fee']),
+      gross: d(r['gross']),
+      currency: (r['currency'] ?? 'EUR').toString(),
+      payByCard: r['payByCard'] == true,
+    );
+  }
+
+  static Future<Map<String, dynamic>> _callCmResult(
+      String fn, Map<String, dynamic> data) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      throw Exception('NOT_AUTHENTICATED');
+    }
+    try {
+      final res = await _functions.httpsCallable(fn).call(data);
+      final d = res.data;
+      return d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Operácia zlyhala');
+    }
   }
 
   // ── CANCEL ────────────────────────────────────────────────────────────────

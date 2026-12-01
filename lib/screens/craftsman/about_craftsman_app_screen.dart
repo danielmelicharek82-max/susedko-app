@@ -2,6 +2,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../../utils/pricing.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -255,6 +258,33 @@ class AboutCraftsmanAppScreen extends StatelessWidget {
                               color: Colors.green.shade700, height: 1.4))),
                       ])),
                   ])),
+                const SizedBox(height: 14),
+
+                // ── Poplatok Susedku ──────────────────────────────────────
+                _sectionCard(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'aca_fee_title'.tr(),
+                  child: FutureBuilder<List<DocumentSnapshot<Map<String, dynamic>>>>(
+                    future: Future.wait<DocumentSnapshot<Map<String, dynamic>>>([
+                      FirebaseFirestore.instance
+                          .collection('config').doc('pricing').get(),
+                      FirebaseFirestore.instance.collection('craftsmen')
+                          .doc(FirebaseAuth.instance.currentUser?.uid ?? 'none').get(),
+                    ]),
+                    builder: (ctx, snap) {
+                      final docs = snap.data;
+                      final fixed = docs?[0].data()?['feeModelEnabled'] == true;
+                      final isPrivate = docs?[1].data()?['providerType'] == 'private';
+                      final pct = Pricing.commissionPercent.toStringAsFixed(0);
+                      return Text(
+                        isPrivate
+                            ? 'aca_fee_private'.tr(args: [pct])
+                            : fixed
+                                ? 'aca_fee_fixed'.tr(args: [pct])
+                                : 'aca_fee_commission'.tr(args: [pct]),
+                        style: TextStyle(fontSize: 13,
+                            color: Colors.grey.shade700, height: 1.5));
+                    })),
                 const SizedBox(height: 14),
 
                 // ── Hodnotenia ─────────────────────────────────────────────

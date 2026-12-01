@@ -15,7 +15,6 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
-import '../../widgets/inspection_outcome_card.dart'; // v55-outcome
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -66,6 +65,19 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       c = (await FirebaseFirestore.instance.collection('craftsmen').doc(user.uid).get()).data() ?? {};
     } catch (_) {
       return true; // sieťová chyba nesmie blokovať; server to overí znova
+    }
+    // Reagovať na dopyty smie len remeselník overený adminom.
+    if (c['isVerified'] != true) {
+      if (!mounted) return false;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('verify_gate_title'.tr()),
+          content: Text('verify_gate_desc'.tr()),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('profile_gate_ok'.tr()))],
+        ),
+      );
+      return false;
     }
     bool has(dynamic v) => v != null && v.toString().trim().isNotEmpty;
     final skills = c['skills'];
@@ -603,25 +615,11 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                 _insBox(Colors.green, Icons.check_circle_outline,
                     '${'inspection_craftsman_confirmed'.tr()}${i.quoteDueAt != null ? ' (${DateFormat('d.M.y').format(i.quoteDueAt!)})' : ''}',
                     _cashButtons(i)),
-                InspectionOutcomeCard(inspectionId: i.id, role: 'craftsman'),
                 const SizedBox(height: 8),
-                if (i.model == 'commission' && i.cashReceivedAt == null)
-                  Text(
-                    const {
-                      'sk': 'Najprv potvrďte prijatie poplatku za obhliadku – potom môžete poslať cenovú ponuku.',
-                      'cs': 'Nejprve potvrďte přijetí poplatku za prohlídku – poté můžete poslat nabídku.',
-                      'en': 'First confirm you received the site-visit fee – then you can send a quote.',
-                      'de': 'Bestätige zuerst den Erhalt der Besichtigungsgebühr – dann kannst du ein Angebot senden.',
-                      'pl': 'Najpierw potwierdź otrzymanie opłaty za oględziny – potem możesz wysłać ofertę.',
-                      'hu': 'Előbb erősítsd meg a felmérési díj átvételét – utána küldhetsz ajánlatot.',
-                      'es': 'Primero confirma que recibiste la tarifa de visita – luego podrás enviar un presupuesto.',
-                    }[context.locale.languageCode] ?? 'First confirm you received the site-visit fee.',
-                    style: const TextStyle(color: Color(0xFFB45309), fontSize: 13))
-                else
-                  StreamBuilder<Quote?>(
-                    stream: ServiceRequestService.watchMyQuote(r.id, uid),
-                    builder: (c3, qs) =>
-                        _buildQuoteAction(r, qs.data != null, customerReply)),
+                StreamBuilder<Quote?>(
+                  stream: ServiceRequestService.watchMyQuote(r.id, uid),
+                  builder: (c3, qs) =>
+                      _buildQuoteAction(r, qs.data != null, customerReply)),
               ]);
             case 'quote_accepted':
               return _insBox(Colors.green, Icons.check_circle_outline,
