@@ -728,7 +728,7 @@
   "interestedSubtitle": "Válassza ki a legjobb szakembert",
   "requestSummary": "Kérés összefoglalója",
   "noInterested": "Még senki sem jelentkezett.",
-  "selectAndOrder": "Kiválasztás és rendelés létrehozása",
+  "selectAndOrder": "Kiválasztás és kötelezettségmentes megrendelés",
   "reply": "Válasz",
   "editReply": "Válasz szerkesztése",
   "replyToTitle": "Válasz {name} részére",
@@ -742,7 +742,7 @@
   "send": "Küldés",
   "replySentSnack": "Válasz elküldve ✅",
   "selectCraftsmanTitle": "Szakember kiválasztása",
-  "selectCraftsmanDesc": "{name} kiválasztása? Ezután időpontot választ a naptárából, és létrehozza a megrendelést. Az elérhetőségeket a szakember visszaigazolása után kapja meg.",
+  "selectCraftsmanDesc": "{name} kiválasztása? Ezután időpontot választ a naptárából, és létrehozza a megrendelést. Az elérhetőségeket a szakember visszaigazolása után kapja meg. Nem fizet semmit, és lemondhatja a megrendelést.",
   "craftsmanSelectedSnack": "{name} kiválasztva ✅",
   "customerOrders_subtitle": "Rendelések és fizetések nyomon követése",
   "paymentInfoBanner": "A munka befejezése után fizet.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "Az adószám nem található a VIES-ben. Kérjük, ellenőrizze, különben nem tudjuk kiállítani a jutalékszámlát.",
   "billing_vies_unavailable": "Az adószámot most nem sikerült ellenőrizni a VIES-ben. Kérjük, mentse újra az adatokat később.",
   "verify_gate_title": "Egészítse ki a profilját",
-  "verify_gate_desc": "Kérjük, töltse ki a teljes profilját (név, város, telefon, szakma, óradíj). Csapatunk ellenőrzése után reagálhat az ajánlatkérésekre."
+  "verify_gate_desc": "Kérjük, töltse ki a teljes profilját (név, város, telefon, szakma, óradíj). Csapatunk ellenőrzése után reagálhat az ajánlatkérésekre.",
+  "ord_nb_title": "A megrendelés nem kötelező érvényű",
+  "ord_nb_body": "A megrendelés létrehozása semmire nem kötelez, és nem fizet semmit. Így léphet kapcsolatba a Susedkón keresztül a szakemberrel, egyeztethet időpontot, és megkapja az elérhetőségét. A megrendelést bármikor módosíthatja vagy lemondhatja. Csak a szakember visszaigazolása után válik kötelező érvényűvé, és akkor is lemondható a feltételek szerint. A Susedkón keresztüli megrendelés megőrzi a védelmét és a garanciáját.",
+  "ord_nb_body_quote": "A megrendelés létrehozásakor nem fizet semmit. Módosíthatja vagy lemondhatja, amíg a szakember nem igazolja vissza. Az esetleges anyagelőleget csak a visszaigazolása után fizeti, a lemondási feltételeket pedig mindig a lépés előtt látja. A megrendelésen keresztül megkapja a szakember elérhetőségét, és megtartja a Susedko védelmét és garanciáját.",
+  "ord_nb_body_insp": "A felmérésre történő kiválasztás nem kötelező érvényű. A felmérési díjat közvetlenül a szakembernek fizeti a látogatáskor, és ha elfogadja az ajánlatát, levonódik a munka árából. A felmérést az időpont előtt legkésőbb 24 órával következmények nélkül lemondhatja. Az árajánlatot a felmérés után kapja meg, és a megrendelést csak ezután, kötelezettség nélkül hozza létre."
 }

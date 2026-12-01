@@ -728,7 +728,7 @@
   "interestedSubtitle": "Wybierz najlepszego fachowca",
   "requestSummary": "Podsumowanie zapytania",
   "noInterested": "Nikt jeszcze się nie zgłosił.",
-  "selectAndOrder": "Wybierz i utwórz zamówienie",
+  "selectAndOrder": "Wybierz i zleć bez zobowiązań",
   "reply": "Odpowiedz",
   "editReply": "Edytuj odpowiedź",
   "replyToTitle": "Odpowiedź dla {name}",
@@ -742,7 +742,7 @@
   "send": "Wyślij",
   "replySentSnack": "Odpowiedź wysłana ✅",
   "selectCraftsmanTitle": "Wybierz fachowca",
-  "selectCraftsmanDesc": "Wybrać {name}? Następnie wybierzesz termin z jego kalendarza i utworzysz zlecenie. Dane kontaktowe otrzymasz po potwierdzeniu przez fachowca.",
+  "selectCraftsmanDesc": "Wybrać {name}? Następnie wybierzesz termin z jego kalendarza i utworzysz zlecenie. Dane kontaktowe otrzymasz po potwierdzeniu przez fachowca. Nic nie płacisz i możesz anulować zlecenie.",
   "craftsmanSelectedSnack": "{name} wybrany ✅",
   "customerOrders_subtitle": "Śledzenie zamówień i płatności",
   "paymentInfoBanner": "Płacisz po zakończeniu pracy.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "Nie znaleziono numeru VAT w VIES. Sprawdź go, inaczej nie wystawimy faktury za prowizję.",
   "billing_vies_unavailable": "Nie udało się teraz zweryfikować numeru VAT w VIES. Zapisz dane ponownie później.",
   "verify_gate_title": "Uzupełnij profil",
-  "verify_gate_desc": "Uzupełnij cały profil (imię i nazwisko, miasto, telefon, zawód, stawka godzinowa). Po weryfikacji przez nasz zespół będziesz mógł odpowiadać na zapytania."
+  "verify_gate_desc": "Uzupełnij cały profil (imię i nazwisko, miasto, telefon, zawód, stawka godzinowa). Po weryfikacji przez nasz zespół będziesz mógł odpowiadać na zapytania.",
+  "ord_nb_title": "Zlecenie jest niezobowiązujące",
+  "ord_nb_body": "Utworzenie zlecenia do niczego Cię nie zobowiązuje i nic nie płacisz. To sposób, by przez Susedko skontaktować się z fachowcem, ustalić termin i uzyskać jego dane kontaktowe. Zlecenie możesz w każdej chwili edytować lub anulować. Staje się wiążące dopiero po potwierdzeniu przez fachowca, a nawet wtedy można je anulować zgodnie z warunkami. Zlecenie przez Susedko zachowuje Twoją ochronę i gwarancję.",
+  "ord_nb_body_quote": "Przy tworzeniu zlecenia nic nie płacisz. Możesz je edytować lub anulować, dopóki fachowiec go nie potwierdzi. Ewentualną zaliczkę na materiał wpłacasz dopiero po jego potwierdzeniu, a warunki anulowania zawsze widzisz przed danym krokiem. Przez zlecenie otrzymujesz kontakt do fachowca i zachowujesz ochronę oraz gwarancję Susedko.",
+  "ord_nb_body_insp": "Wybór fachowca na oględziny jest niezobowiązujący. Opłatę za oględziny płacisz bezpośrednio fachowcowi podczas wizyty, a jeśli przyjmiesz jego wycenę, zostanie odliczona od ceny zlecenia. Oględziny możesz anulować bez konsekwencji najpóźniej 24 godziny przed terminem. Wycenę otrzymasz po oględzinach i dopiero wtedy tworzysz zlecenie, bez zobowiązań."
 }

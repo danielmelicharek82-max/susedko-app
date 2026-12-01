@@ -728,7 +728,7 @@
   "interestedSubtitle": "Choose the best craftsman",
   "requestSummary": "Request summary",
   "noInterested": "No one has responded yet.",
-  "selectAndOrder": "Select and create order",
+  "selectAndOrder": "Choose and order, no commitment",
   "reply": "Reply",
   "editReply": "Edit reply",
   "replyToTitle": "Reply to {name}",
@@ -742,7 +742,7 @@
   "send": "Send",
   "replySentSnack": "Reply sent ✅",
   "selectCraftsmanTitle": "Select craftsman",
-  "selectCraftsmanDesc": "Select {name}? Next you pick a date from their calendar and create the order. You get their contact details once the craftsman confirms it.",
+  "selectCraftsmanDesc": "Select {name}? Next you pick a date from their calendar and create the order. You get their contact details once the craftsman confirms it. You pay nothing and can cancel the order.",
   "craftsmanSelectedSnack": "{name} selected ✅",
   "customerOrders_subtitle": "Track orders and payments",
   "paymentInfoBanner": "You pay after the job is completed.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "VAT ID not found in VIES. Please check it, otherwise we cannot issue your commission invoice.",
   "billing_vies_unavailable": "Could not verify the VAT ID in VIES right now. Please save your details again later.",
   "verify_gate_title": "Complete your profile",
-  "verify_gate_desc": "Please complete your whole profile (name, city, phone, profession, hourly rate). Once our team has verified it, you will be able to respond to requests."
+  "verify_gate_desc": "Please complete your whole profile (name, city, phone, profession, hourly rate). Once our team has verified it, you will be able to respond to requests.",
+  "ord_nb_title": "An order is non-binding",
+  "ord_nb_body": "Creating an order doesn't commit you to anything and you pay nothing. It is how you connect with the craftsman through Susedko, agree a date and get their contact details. You can edit or cancel the order at any time. It only becomes binding once the craftsman confirms it, and even then it can be cancelled under the terms. An order through Susedko keeps your protection and guarantee.",
+  "ord_nb_body_quote": "You pay nothing when you create the order. You can edit or cancel it until the craftsman confirms it. Any material deposit is paid only after their confirmation, and you will always see the cancellation terms before each step. Through the order you get the craftsman's contact details and keep Susedko's protection and guarantee.",
+  "ord_nb_body_insp": "Choosing a craftsman for a site visit is non-binding. You pay the visit fee directly to the craftsman at the visit and, if you accept their quote, it is deducted from the job price. You can cancel the visit without consequences up to 24 hours before the appointment. You receive the quote after the visit and create the order only then, without obligation."
 }

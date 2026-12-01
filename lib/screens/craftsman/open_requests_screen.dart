@@ -126,7 +126,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
         decoration: const BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-        child: Padding(
+        child: SingleChildScrollView(child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Handle
@@ -226,7 +226,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                           fontWeight: FontWeight.bold,
                           fontSize: 15)))))),
             ]),
-          ]))));
+          ])))));
 
     if (confirmed != true || !mounted) return;
 

@@ -728,7 +728,7 @@
   "interestedSubtitle": "Elige al mejor profesional",
   "requestSummary": "Resumen de la solicitud",
   "noInterested": "Todavía nadie se ha presentado.",
-  "selectAndOrder": "Elegir y crear pedido",
+  "selectAndOrder": "Elegir y pedir sin compromiso",
   "reply": "Responder",
   "editReply": "Editar respuesta",
   "replyToTitle": "Respuesta para {name}",
@@ -742,7 +742,7 @@
   "send": "Enviar",
   "replySentSnack": "Respuesta enviada ✅",
   "selectCraftsmanTitle": "Elegir profesional",
-  "selectCraftsmanDesc": "¿Elegir a {name}? A continuación eliges una fecha de su calendario y creas el pedido. Recibirás sus datos de contacto cuando el profesional lo confirme.",
+  "selectCraftsmanDesc": "¿Elegir a {name}? A continuación eliges una fecha de su calendario y creas el pedido. Recibirás sus datos de contacto cuando el profesional lo confirme. No pagas nada y puedes cancelar el pedido.",
   "craftsmanSelectedSnack": "{name} elegido ✅",
   "customerOrders_subtitle": "Seguimiento de pedidos y pagos",
   "paymentInfoBanner": "Pagas después de que se complete el trabajo.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "NIF-IVA no encontrado en VIES. Revísalo; de lo contrario no podremos emitir la factura de comisión.",
   "billing_vies_unavailable": "No se pudo verificar el NIF-IVA en VIES ahora. Guarda tus datos de nuevo más tarde.",
   "verify_gate_title": "Completa tu perfil",
-  "verify_gate_desc": "Completa todo tu perfil (nombre, ciudad, teléfono, profesión, tarifa por hora). Cuando nuestro equipo lo haya verificado, podrás responder a las solicitudes."
+  "verify_gate_desc": "Completa todo tu perfil (nombre, ciudad, teléfono, profesión, tarifa por hora). Cuando nuestro equipo lo haya verificado, podrás responder a las solicitudes.",
+  "ord_nb_title": "El pedido no es vinculante",
+  "ord_nb_body": "Crear un pedido no te compromete a nada y no pagas nada. Es la forma de ponerte en contacto con el profesional a través de Susedko, acordar una fecha y obtener sus datos de contacto. Puedes editar o cancelar el pedido en cualquier momento. Solo es vinculante cuando el profesional lo confirma y, incluso entonces, se puede cancelar según las condiciones. Un pedido a través de Susedko mantiene tu protección y garantía.",
+  "ord_nb_body_quote": "No pagas nada al crear el pedido. Puedes editarlo o cancelarlo hasta que el profesional lo confirme. El posible anticipo de material se paga solo tras su confirmación y siempre verás las condiciones de cancelación antes de cada paso. Con el pedido obtienes los datos de contacto del profesional y mantienes la protección y la garantía de Susedko.",
+  "ord_nb_body_insp": "Elegir a un profesional para una visita es no vinculante. Pagas la tarifa de la visita directamente al profesional durante la visita y, si aceptas su presupuesto, se descuenta del precio del trabajo. Puedes cancelar la visita sin consecuencias hasta 24 horas antes de la cita. Recibes el presupuesto tras la visita y creas el pedido solo entonces, sin compromiso."
 }

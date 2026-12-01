@@ -728,7 +728,7 @@
   "interestedSubtitle": "Wählen Sie den besten Handwerker",
   "requestSummary": "Anfragenübersicht",
   "noInterested": "Bisher hat sich niemand gemeldet.",
-  "selectAndOrder": "Auswählen und Bestellung erstellen",
+  "selectAndOrder": "Auswählen und unverbindlich beauftragen",
   "reply": "Antworten",
   "editReply": "Antwort bearbeiten",
   "replyToTitle": "Antwort an {name}",
@@ -742,7 +742,7 @@
   "send": "Senden",
   "replySentSnack": "Antwort gesendet ✅",
   "selectCraftsmanTitle": "Handwerker auswählen",
-  "selectCraftsmanDesc": "{name} auswählen? Als Nächstes wählen Sie einen Termin aus dessen Kalender und erstellen den Auftrag. Die Kontaktdaten erhalten Sie nach der Bestätigung durch den Handwerker.",
+  "selectCraftsmanDesc": "{name} auswählen? Als Nächstes wählen Sie einen Termin aus dessen Kalender und erstellen den Auftrag. Die Kontaktdaten erhalten Sie nach der Bestätigung durch den Handwerker. Sie zahlen nichts und können den Auftrag stornieren.",
   "craftsmanSelectedSnack": "{name} ausgewählt ✅",
   "customerOrders_subtitle": "Bestellungen und Zahlungen verfolgen",
   "paymentInfoBanner": "Sie zahlen nach Abschluss der Arbeit.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "USt-IdNr. wurde in VIES nicht gefunden. Bitte prüfen Sie sie, sonst können wir keine Provisionsrechnung ausstellen.",
   "billing_vies_unavailable": "Die USt-IdNr. konnte derzeit nicht in VIES geprüft werden. Bitte speichern Sie die Daten später erneut.",
   "verify_gate_title": "Profil vervollständigen",
-  "verify_gate_desc": "Bitte vervollständigen Sie Ihr gesamtes Profil (Name, Stadt, Telefon, Beruf, Stundensatz). Nach der Verifizierung durch unser Team können Sie auf Anfragen reagieren."
+  "verify_gate_desc": "Bitte vervollständigen Sie Ihr gesamtes Profil (Name, Stadt, Telefon, Beruf, Stundensatz). Nach der Verifizierung durch unser Team können Sie auf Anfragen reagieren.",
+  "ord_nb_title": "Ein Auftrag ist unverbindlich",
+  "ord_nb_body": "Mit dem Erstellen eines Auftrags gehen Sie keine Verpflichtung ein und zahlen nichts. So verbinden Sie sich über Susedko mit dem Handwerker, vereinbaren einen Termin und erhalten seine Kontaktdaten. Sie können den Auftrag jederzeit ändern oder stornieren. Verbindlich wird er erst, wenn der Handwerker ihn bestätigt, und auch dann ist eine Stornierung gemäß den Bedingungen möglich. Ein Auftrag über Susedko behält Ihren Schutz und Ihre Garantie.",
+  "ord_nb_body_quote": "Beim Erstellen des Auftrags zahlen Sie nichts. Sie können ihn ändern oder stornieren, bis der Handwerker ihn bestätigt. Eine eventuelle Materialanzahlung zahlen Sie erst nach seiner Bestätigung, die Stornobedingungen sehen Sie immer vor dem jeweiligen Schritt. Über den Auftrag erhalten Sie die Kontaktdaten des Handwerkers und behalten den Schutz und die Garantie von Susedko.",
+  "ord_nb_body_insp": "Die Auswahl für eine Besichtigung ist unverbindlich. Die Besichtigungsgebühr zahlen Sie direkt an den Handwerker beim Termin; nehmen Sie sein Angebot an, wird sie vom Auftragspreis abgezogen. Sie können die Besichtigung bis 24 Stunden vor dem Termin ohne Folgen absagen. Das Angebot erhalten Sie nach der Besichtigung und erstellen den Auftrag erst dann, unverbindlich."
 }

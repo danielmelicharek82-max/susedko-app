@@ -728,7 +728,7 @@
   "interestedSubtitle": "Vyber nejlepšího řemeslníka",
   "requestSummary": "Souhrn poptávky",
   "noInterested": "Zatím se nikdo nepřihlásil.",
-  "selectAndOrder": "Vybrat a vytvořit objednávku",
+  "selectAndOrder": "Vybrat a nezávazně objednat",
   "reply": "Odpovědět",
   "editReply": "Upravit odpověď",
   "replyToTitle": "Odpověď pro {name}",
@@ -742,7 +742,7 @@
   "send": "Odeslat",
   "replySentSnack": "Odpověď odeslána ✅",
   "selectCraftsmanTitle": "Vybrat řemeslníka",
-  "selectCraftsmanDesc": "Vybrat {name}? Dále zvolíte termín z jeho kalendáře a vytvoříte objednávku. Kontakt dostanete po jejím potvrzení řemeslníkem.",
+  "selectCraftsmanDesc": "Vybrat {name}? Dále zvolíte termín z jeho kalendáře a vytvoříte objednávku. Kontakt dostanete po jejím potvrzení řemeslníkem. Nic neplatíte a objednávku můžete zrušit.",
   "craftsmanSelectedSnack": "{name} vybrán ✅",
   "customerOrders_subtitle": "Sledování objednávek a plateb",
   "paymentInfoBanner": "Platíš po dokončení práce.",
@@ -2063,5 +2063,9 @@
   "billing_vies_invalid": "DIČ se ve VIES nenašlo. Zkontrolujte jej, jinak vám nebudeme moci vystavit fakturu za provizi.",
   "billing_vies_unavailable": "DIČ se nyní nepodařilo ověřit ve VIES. Údaje uložte znovu později.",
   "verify_gate_title": "Doplňte si profil",
-  "verify_gate_desc": "Vyplňte si celý profil (jméno, město, telefon, profese, hodinová sazba). Po jeho ověření týmem Susedko budete moci reagovat na poptávky."
+  "verify_gate_desc": "Vyplňte si celý profil (jméno, město, telefon, profese, hodinová sazba). Po jeho ověření týmem Susedko budete moci reagovat na poptávky.",
+  "ord_nb_title": "Objednávka je nezávazná",
+  "ord_nb_body": "Vytvořením objednávky se k ničemu nezavazujete a nic neplatíte. Je to způsob, jak se přes Susedko spojit s řemeslníkem, domluvit termín a získat jeho kontakt. Objednávku můžete kdykoli upravit nebo zrušit. Závazná se stává až po potvrzení řemeslníkem a i tehdy ji lze zrušit podle podmínek. Objednávka přes Susedko vám zachová ochranu i záruku.",
+  "ord_nb_body_quote": "Při vytvoření objednávky nic neplatíte. Objednávku můžete upravit nebo zrušit, dokud ji řemeslník nepotvrdí. Případnou zálohu na materiál zaplatíte až po jeho potvrzení a podmínky zrušení uvidíte vždy před krokem. Přes objednávku získáte kontakt na řemeslníka a zachováte si ochranu i záruku Susedka.",
+  "ord_nb_body_insp": "Výběr na prohlídku je nezávazný. Poplatek za prohlídku zaplatíte přímo řemeslníkovi při návštěvě a pokud jeho nabídku přijmete, odečte se z ceny zakázky. Prohlídku můžete zrušit bez následků nejpozději 24 hodin před termínem. Cenovou nabídku dostanete po prohlídce a objednávku vytvoříte až poté, nezávazně."
 }
