@@ -91,6 +91,11 @@ workflows:
 
           python3 scripts/patch_pbxproj.py
 
+          # iOS 15.0 - novy Xcode uz nepodporuje iOS 14
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Pods/Pods.xcodeproj/project.pbxproj
+          grep -h "IPHONEOS_DEPLOYMENT_TARGET" ios/Runner.xcodeproj/project.pbxproj ios/Pods/Pods.xcodeproj/project.pbxproj | sort | uniq -c
+
       - name: Build iOS archive
         script: |
           cp ios/AuthKey.p8 /tmp/AuthKey.p8
