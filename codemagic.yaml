@@ -91,9 +91,9 @@ workflows:
 
           python3 scripts/patch_pbxproj.py
 
-          # iOS 15.0 - novy Xcode uz nepodporuje iOS 14
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Pods/Pods.xcodeproj/project.pbxproj
+          # iOS 15.0 - novy Xcode nepodporuje nizsie verzie (prepise vsetko pod 15)
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = (8|9|10|11|12|13|14)(\.[0-9]+)*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = (8|9|10|11|12|13|14)(\.[0-9]+)*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Pods/Pods.xcodeproj/project.pbxproj
           grep -h "IPHONEOS_DEPLOYMENT_TARGET" ios/Runner.xcodeproj/project.pbxproj ios/Pods/Pods.xcodeproj/project.pbxproj | sort | uniq -c
 
       - name: Build iOS archive
@@ -101,6 +101,12 @@ workflows:
           cp ios/AuthKey.p8 /tmp/AuthKey.p8
 
           flutter build ios --release --no-codesign
+
+          # flutter build ios znova spusti pod install a vrati Pods na 14.0 -> prepisat znova tesne pred archivom
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = (8|9|10|11|12|13|14)(\.[0-9]+)*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' -E 's/IPHONEOS_DEPLOYMENT_TARGET = (8|9|10|11|12|13|14)(\.[0-9]+)*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/Pods/Pods.xcodeproj/project.pbxproj
+          echo "=== Deployment targets pred archivom ==="
+          grep -h "IPHONEOS_DEPLOYMENT_TARGET" ios/Runner.xcodeproj/project.pbxproj ios/Pods/Pods.xcodeproj/project.pbxproj | sort | uniq -c
 
           cd ios
 
