@@ -239,12 +239,14 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   String _mode = 'h';
   String _cMarket = 'SK'; // v195o: trh a typ remeselníka pre cielený dopyt
   bool _cPrivate = false;
-  bool get _targeted => _showModes && _modeEff != 'h'; // v195o: ponuka podľa podkladov / obhliadky
+  // v195s: profesia len s cenovou ponukou (režim n) – vždy cielený dopyt s ponukou, bez rozpočtu
+  bool get _quoteOnly => !isGoodsProfession(_selectedProfession) && _modes.length == 1 && _modes.contains('n');
+  bool get _targeted => _quoteOnly || (_showModes && _modeEff != 'h'); // v195o: ponuka podľa podkladov / obhliadky
   Set<String> get _modes => requestModes([_selectedProfession]);
   bool get _showModes => !isGoodsProfession(_selectedProfession) && _modes.length > 1;
   String get _modeEff {
     const order = ['h', 'd', 'i'];
-    return _modes.contains(_mode) ? _mode : order.firstWhere(_modes.contains);
+    return _modes.contains(_mode) ? _mode : order.firstWhere(_modes.contains, orElse: () => 'd'); // v195s: režim n → podklady
   }
   String _withMode(String d) => (_showModes && !_targeted) ? '${{'h': '🕒', 'd': '📎', 'i': '🔍'}[_modeEff]} ${('req_mode_line_' + _modeEff).tr()}\n$d' : d;
 
@@ -676,7 +678,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                 icon: Icons.location_on_outlined),
               const SizedBox(height: 20),
 
-              if (!(_showModes && _modeEff == 'h')) ...[ // v195n: pri hodinách bez rozpočtu
+              if (!_quoteOnly && !(_showModes && _modeEff == 'h')) ...[ // v195n: pri hodinách bez rozpočtu; v195s: ani pri cenovej ponuke
               // ── Budget ─────────────────────────────────────────────────
               _sectionTitle('budgetEur'.tr(), Icons.euro_outlined),
               const SizedBox(height: 10),
