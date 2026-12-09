@@ -17,7 +17,7 @@ class AppReviewService {
 
   /// ID aplikacie z App Store Connect (cislo, napr. '6451234567').
   /// Kym je prazdne, na iOS sa tlacidlo ani okno nezobrazia.
-  static const String appStoreId = '';
+  static const String appStoreId = '6766783974';
 
   /// Kam ma prist spatna vazba od nespokojnych pouzivatelov.
   static const String feedbackEmail = 'reviziakotlov@gmail.com';
