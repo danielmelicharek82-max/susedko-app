@@ -30,6 +30,11 @@ class BillingProfile {
   final bool vatPayer;
   final String icDph;
   final String iban; // len remeselník
+  // v185: USA/Kanada - ako chce remeselník dostať platbu (namiesto IBANu)
+  final String payMethod; // '' | zelle | interac | ach | check | cash
+  final String payHandle; // Zelle / Interac e-mail alebo telefón
+  final String payRouting; // ACH routing (US) / transit+institution (CA)
+  final String payAccount; // ACH číslo účtu
   final bool selfBillingConsent; // len remeselník
   final DateTime? selfBillingConsentAt;
   final String? selfBillingConsentVersion;
@@ -51,6 +56,10 @@ class BillingProfile {
     this.vatPayer = false,
     this.icDph = '',
     this.iban = '',
+    this.payMethod = '',
+    this.payHandle = '',
+    this.payRouting = '',
+    this.payAccount = '',
     this.selfBillingConsent = false,
     this.selfBillingConsentAt,
     this.selfBillingConsentVersion,
@@ -75,7 +84,10 @@ class BillingProfile {
             !northAmerica;
     if (needsCompanyData) {
       if (!BillingValidators.isValidIco(ico, countryCode)) return false;
-      if (!BillingValidators.isValidDic(dic, countryCode)) return false;
+      if (!(BillingValidators.dicOptional(countryCode, vatPayer) && dic.trim().isEmpty) &&
+          !BillingValidators.isValidDic(dic, countryCode)) {
+        return false;
+      }
       if (vatPayer && !BillingValidators.isValidIcDph(icDph, countryCode)) {
         return false;
       }
@@ -112,6 +124,10 @@ class BillingProfile {
         'vatPayer': vatPayer,
         'icDph': icDph,
         'iban': iban,
+        'payMethod': payMethod,
+        'payHandle': payHandle,
+        'payRouting': payRouting,
+        'payAccount': payAccount,
         'selfBillingConsent': selfBillingConsent,
       };
 
@@ -135,6 +151,10 @@ class BillingProfile {
       vatPayer: m['vatPayer'] == true,
       icDph: _s(m['icDph']),
       iban: _s(m['iban']),
+      payMethod: _s(m['payMethod']),
+      payHandle: _s(m['payHandle']),
+      payRouting: _s(m['payRouting']),
+      payAccount: _s(m['payAccount']),
       selfBillingConsent: m['selfBillingConsent'] == true,
       selfBillingConsentAt: m['selfBillingConsentAt'] is Timestamp
           ? (m['selfBillingConsentAt'] as Timestamp).toDate()

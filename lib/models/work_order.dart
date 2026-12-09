@@ -226,6 +226,8 @@ class WorkOrder {
   /// DPH (v %), ktorú remeselník-platiteľ pripočíta k svojej cene (nový model).
   /// Len na zobrazenie zákazníkovi; zapisuje server. Chýbajúce = 0.
   final double workVatPercent;
+  /// Fotka tovaru z ponuky predajcu (zapisuje server).
+  final String? goodsPhotoUrl;
 
   WorkOrder({
     required this.id,
@@ -287,15 +289,27 @@ class WorkOrder {
     this.payTo,
     this.customerClaimedMethod,
     this.workVatPercent = 0,
+    this.goodsPhotoUrl,
   });
 
   // ── Pevná cena ──────────────────────────────────────────────────────────
   bool get isFixed => pricingMode == 'fixed';
+  /// Objednávka na tovar (profesia "Tovary a výrobky").
+  bool get isGoods => profession.toString().startsWith('prof_tovary_') || isRental; // v195: prenájom beží ako tovar
+  /// v195: prenájom (stroje, náradie, prívesy ...).
+  bool get isRental => profession.toString().startsWith('prof_prenajom_');
+  /// v195g: preprava za pevnú cenu (transfery, preprava osôb, kuriér, odťahová služba).
+  bool get isRide => const {'prof_transfer_letisko', 'prof_preprava_osob', 'prof_kurier', 'prof_odtahova_sluzba'}.contains(profession.toString());
   bool get isCommission => model == 'commission';
   bool get customerClaimedPaid => customerPaidClaimAt != null;
   bool get customerClaimedCash => customerClaimedMethod == 'cash';
   String? get payToIban => (payTo?['iban'] as String?)?.trim();
   String? get payToName => (payTo?['name'] as String?)?.trim();
+  // v185: USA/Kanada - sposob platby remeselnikovi
+  String? get payToMethod => (payTo?['method'] as String?)?.trim();
+  String? get payToHandle => (payTo?['handle'] as String?)?.trim();
+  String? get payToRouting => (payTo?['routing'] as String?)?.trim();
+  String? get payToAccount => (payTo?['account'] as String?)?.trim();
   String get currencySymbol => Markets.symbolOfCurrency(currency);
   bool get depositDue => isFixed && depositStatus == 'due';
   bool get depositPaid => isFixed && depositStatus == 'paid';
@@ -562,6 +576,7 @@ class WorkOrder {
       payTo: map['payTo'] is Map ? Map<String, dynamic>.from(map['payTo']) : null,
       customerClaimedMethod: map['customerClaimedMethod'] as String?,
       workVatPercent: (map['workVatPercent'] as num?)?.toDouble() ?? 0,
+      goodsPhotoUrl: map['goodsPhotoUrl'] as String?,
     );
   }
 
@@ -627,6 +642,7 @@ class WorkOrder {
       paymentDisputeOpen: paymentDisputeOpen, payTo: payTo,
       customerClaimedMethod: customerClaimedMethod,
       workVatPercent: workVatPercent,
+      goodsPhotoUrl: goodsPhotoUrl,
     );
   }
 }

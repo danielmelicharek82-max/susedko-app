@@ -8,6 +8,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'customer/customer_home.dart';
 import 'craftsman/craftsman_home.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'auth/craftsman_google_setup.dart';
+import '../widgets/legal_consent_checkbox.dart';
+import '../utils/legal.dart';
 
 class RoleSelectionScreen extends StatefulWidget {
   final String uid;
@@ -60,8 +63,46 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
     super.dispose();
   }
 
+  String _generateReferralCode(String name) {
+    final n = name.trim();
+    final prefix = n.length >= 4 ? n.substring(0, 4).toUpperCase() : n.toUpperCase();
+    return '$prefix${math.Random().nextInt(9000) + 1000}';
+  }
+
+  /// Súhlas s VOP a ochranou údajov — pri prihlásení cez Google sa inak nikde nepýta.
+  Future<bool> _askConsent(String role) async {
+    bool accepted = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          content: SingleChildScrollView(
+            child: LegalConsentCheckbox(
+              craftsman: role == 'craftsman',
+              value: accepted,
+              onChanged: (v) => setD(() => accepted = v),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr()),
+            ),
+            ElevatedButton(
+              onPressed: accepted ? () => Navigator.pop(ctx, true) : null,
+              child: Text('roleSelection_cta'.tr()),
+            ),
+          ],
+        ),
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _selectRole(String role) async {
     if (_loading) return;
+    if (!await _askConsent(role)) return;
+    if (!mounted) return;
 
     setState(() {
       _loading = true;
@@ -76,7 +117,12 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
 
       await db.collection('users').doc(widget.uid).set({
         'role': role,
+        'email': email,
         'updatedAt': FieldValue.serverTimestamp(),
+        'termsAcceptedAt': FieldValue.serverTimestamp(),
+        'termsVersion': kTermsVersion,
+        if (role == 'craftsman') 'referralCode': _generateReferralCode(displayName.isNotEmpty ? displayName : email.split('@').first),
+        if (role == 'craftsman') 'discountPercent': 0,
       }, SetOptions(merge: true));
 
       if (role == 'craftsman') {
@@ -125,7 +171,8 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
         MaterialPageRoute(
           builder: (_) => role == 'customer'
               ? const CustomerHomeScreen()
-              : const CraftsmanHome(),
+              // Remeselník cez Google najprv dokončí profil (mesto, telefón, profesie, fakturačné údaje).
+              : CraftsmanGoogleSetupScreen(uid: widget.uid),
         ),
       );
     } finally {

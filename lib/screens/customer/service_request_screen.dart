@@ -2,6 +2,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart'; // v195m
+import '../../utils/request_modes.dart'; // v195n
+import '../../utils/markets.dart'; // v195o
+import '../../utils/provider_policy.dart'; // v195n
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -17,6 +21,21 @@ const _kAccent  = Color(0xFF60A5FA);
 const _kBg      = Color(0xFFF0F4FF);
 
 const Map<String, List<String>> kProfessionCategories = {
+  'prof_tovary_stavebny_material': ['cat_ine'],
+  'prof_tovary_okna_dvere': ['cat_ine'],
+  'prof_tovary_podlahy_obklady': ['cat_ine'],
+  'prof_tovary_nabytok_miera': ['cat_ine'],
+  'prof_tovary_kovovyroba': ['cat_ine'],
+  'prof_tovary_naradie_stroje': ['cat_ine'],
+  'prof_prenajom_stroje': ['cat_ine'],
+  'prof_prenajom_lesenie': ['cat_ine'],
+  'prof_prenajom_naradie': ['cat_ine'],
+  'prof_prenajom_plosiny': ['cat_ine'],
+  'prof_prenajom_dodavky': ['cat_ine'],
+  'prof_prenajom_privesy': ['cat_ine'],
+  'prof_prenajom_zahrada': ['cat_ine'],
+  'prof_prenajom_cistiace': ['cat_ine'],
+  'prof_tovary_vyrobky': ['cat_tov_dom_zahrada', 'cat_tov_nabytok', 'cat_tov_elektro_naradie', 'cat_tov_moda', 'cat_tov_remesla', 'cat_tov_potraviny', 'cat_ine'],
   'prof_instalater': ['cat_voda_a_odpad', 'cat_wc_a_baterie', 'cat_ine'],
   'prof_elektrikar': ['cat_zasuvky_a_svetla', 'cat_istice', 'cat_ine'],
   'prof_kurenar': ['cat_radiatory', 'cat_kotly', 'cat_podlahove_kurenie', 'cat_ine'],
@@ -119,6 +138,8 @@ const Map<String, List<String>> kProfessionCategories = {
   'prof_kurier': ['cat_dorucenie_zasielky', 'cat_preprava_tovaru', 'cat_ine'],
   'prof_dovoz_materialu': ['cat_dovoz_stavebneho_materialu', 'cat_dovoz_tovaru', 'cat_ine'],
   'prof_odtahova_sluzba': ['cat_odtiahnutie_vozidla', 'cat_preprava_vozidla', 'cat_ine'],
+  'prof_transfer_letisko': ['cat_letisko_prilet', 'cat_letisko_odlet', 'cat_ine'],
+  'prof_preprava_osob': ['cat_firemna_preprava', 'cat_svadby_akcie', 'cat_vylety_skupiny', 'cat_ine'],
   'prof_arborista': ['cat_rizikovy_vyrub', 'cat_orez_korun', 'cat_osetrenie_stromov', 'cat_ine'],
   'prof_dlazba_zamkova': ['cat_zamkova_dlazba', 'cat_chodniky_a_dvory', 'cat_ine'],
   'prof_bazenar': ['cat_vystavba_bazena', 'cat_udrzba_bazena', 'cat_ine'],
@@ -164,6 +185,7 @@ const Map<String, List<String>> kProfessionCategories = {
   'prof_stavebny_inzinier': ['cat_projektove_riadenie', 'cat_inzinierska_cinnost', 'cat_rozpocet_stavby', 'cat_ine'],
   'prof_energeticky_certifikator': ['cat_energeticky_certifikat_budovy', 'cat_energeticky_audit', 'cat_ine'],
   'prof_technik_poziarnej_ochrany': ['cat_poziarna_dokumentacia', 'cat_reviza_hasiacich_pristrojov', 'cat_protipoziarne_zabezpecenie_stavby', 'cat_ine'],
+  'prof_znalec': ['cat_znalecky_posudok', 'cat_ohodnotenie_nehnutelnosti', 'cat_posudok_na_skodu', 'cat_ine'],
   'prof_koloristka': ['cat_farbenie_vlasov', 'cat_melir_balayage', 'cat_korekcia_farby', 'cat_ine'],
   'prof_laminacia_rias': ['cat_laminacia_rias', 'cat_laminacia_obocia', 'cat_farbenie_rias', 'cat_ine'],
   'prof_kozmeticka_maserka': ['cat_kozmeticke_osetrenie', 'cat_masaz_tvare', 'cat_kombinovany_balicek', 'cat_ine'],
@@ -208,6 +230,110 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   bool _submitting      = false;
   bool _uploadingImages = false;
 
+  // v195m: profesie remeselníka, obdobie prenájmu, presný termín dopravy
+  List<String>? _craftsmanProfs;
+  DateTimeRange? _rentRange;
+  DateTime? _exactAt;
+
+  // v195n: spôsob ponuky podľa tabuľky pravidiel (len pri profesiách s viac možnosťami)
+  String _mode = 'h';
+  String _cMarket = 'SK'; // v195o: trh a typ remeselníka pre cielený dopyt
+  bool _cPrivate = false;
+  bool get _targeted => _showModes && _modeEff != 'h'; // v195o: ponuka podľa podkladov / obhliadky
+  Set<String> get _modes => requestModes([_selectedProfession]);
+  bool get _showModes => !isGoodsProfession(_selectedProfession) && _modes.length > 1;
+  String get _modeEff {
+    const order = ['h', 'd', 'i'];
+    return _modes.contains(_mode) ? _mode : order.firstWhere(_modes.contains);
+  }
+  String _withMode(String d) => (_showModes && !_targeted) ? '${{'h': '🕒', 'd': '📎', 'i': '🔍'}[_modeEff]} ${('req_mode_line_' + _modeEff).tr()}\n$d' : d;
+
+  Widget _modeTile(String m) {
+    final sel = _modeEff == m;
+    return GestureDetector(
+      onTap: () => setState(() => _mode = m),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: sel ? _kPrimary.withOpacity(0.08) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: sel ? _kPrimary : Colors.grey.shade300, width: sel ? 2 : 1)),
+        child: Row(children: [
+          Icon(sel ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              size: 20, color: sel ? _kPrimary : Colors.grey.shade500),
+          const SizedBox(width: 10),
+          Expanded(child: Text(('req_mode_' + m).tr(),
+              style: TextStyle(fontSize: 14,
+                  fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+                  color: const Color(0xFF1E293B)))),
+        ])));
+  }
+  bool get _rent => _selectedProfession.startsWith('prof_prenajom_');
+  bool get _needsExact => const {'prof_transfer_letisko', 'prof_preprava_osob'}.contains(_selectedProfession);
+  String _fmtD(DateTime d) => '${d.day}.${d.month}.${d.year}';
+  String _fmtDT(DateTime d) =>
+      '${_fmtD(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _loadCraftsman() async {
+    try {
+      final d = await FirebaseFirestore.instance.collection('craftsmen').doc(widget.craftsmanId).get();
+      final data = d.data() ?? {};
+      _cMarket = Markets.of((data['market'] ?? data['countryCode'])?.toString()).code; // v195o
+      _cPrivate = data['providerType'] == 'private';
+      final l = <String>{
+        ...List<String>.from(data['skills'] ?? const []),
+        if ((data['profession'] ?? '').toString().isNotEmpty) data['profession'].toString(),
+      }.where(kProfessionCategories.containsKey).toList();
+      if (!mounted || l.isEmpty) return;
+      setState(() {
+        _craftsmanProfs = l;
+        if (!l.contains(_selectedProfession)) {
+          _selectedProfession = l.first;
+          _selectedCategory = kProfessionCategories[l.first]!.first;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _pickRentRange() async {
+    final now = DateTime.now();
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 730)),
+      initialDateRange: _rentRange);
+    if (r != null) setState(() => _rentRange = r);
+  }
+
+  Future<void> _pickExact() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _exactAt != null && !_exactAt!.isBefore(today) ? _exactAt! : today.add(const Duration(days: 1)),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)));
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: _exactAt != null ? TimeOfDay.fromDateTime(_exactAt!) : const TimeOfDay(hour: 9, minute: 0));
+    if (t == null) return;
+    setState(() => _exactAt = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+
+  String _descFinal() {
+    final t = _descController.text.trim();
+    if (_rent && _rentRange != null) {
+      return '🔑 ${'rent_period_line'.tr(namedArgs: {'from': _fmtD(_rentRange!.start), 'to': _fmtD(_rentRange!.end)})}\n$t';
+    }
+    if (_needsExact && _exactAt != null) {
+      return '📅 ${'exact_term_line'.tr(namedArgs: {'when': _fmtDT(_exactAt!)})}\n$t';
+    }
+    return t;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -217,6 +343,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
         : kProfessionCategories.keys.first;
     _selectedCategory =
         kProfessionCategories[_selectedProfession]!.first;
+    _loadCraftsman(); // v195m
   }
 
   @override
@@ -257,6 +384,21 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_rent && _rentRange == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('rent_period_required'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    if (_needsExact && _exactAt == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('exact_term_required'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    if (_showModes && _modeEff == 'd' && _photos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('req_mode_photo_required'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -285,20 +427,35 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
         customerEmail: user.email ?? '',
         profession:    _selectedProfession,
         category:      _selectedCategory,
-        description:   _descController.text.trim(),
+        description:   _withMode(_descFinal()),
         address:       _addressController.text.trim().isEmpty
                            ? null : _addressController.text.trim(),
         budget:        double.tryParse(_budgetController.text.trim()),
         photoUrls:     photoUrls,
         timeframe:     _selectedTimeframe,
-        status:        ServiceRequestStatus.pending,
+        // v195o: cielený hromadný dopyt (cenová ponuka / obhliadka) vs. priamy dopyt (hodiny)
+        status:        _targeted ? ServiceRequestStatus.open : ServiceRequestStatus.pending,
+        type:          _targeted ? ServiceRequestType.broadcast : ServiceRequestType.direct,
+        quoteRequired: _targeted,
+        quoteBasis:    _modeEff == 'i' ? 'inspection' : 'documents',
+        quoteDeadline: _targeted ? DateTime.now().add(const Duration(days: 14)) : null,
+        market:        _targeted ? _cMarket : 'SK',
         createdAt:     DateTime.now(),
       );
 
-      await ServiceRequestService.submitRequest(request);
+      if (_targeted) {
+        await ServiceRequestService.submitBroadcastRequest(request,
+            allowPrivate: _cPrivate,
+            targetCraftsmanId: widget.craftsmanId,
+            targetCraftsmanName: widget.craftsmanName);
+      } else {
+        await ServiceRequestService.submitRequest(request);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('requestSentSuccess'.tr()),
+            content: Text(_targeted
+                ? 'req_target_sent'.tr(namedArgs: {'name': widget.craftsmanName})
+                : 'requestSentSuccess'.tr()),
             backgroundColor: Colors.green));
         Navigator.pop(context, true);
       }
@@ -410,7 +567,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                   child: DropdownButton<String>(
                     value: _selectedProfession,
                     isExpanded: true,
-                    items: kProfessionCategories.keys.map((key) =>
+                    items: (_craftsmanProfs ?? kProfessionCategories.keys.toList()).map((key) =>
                         DropdownMenuItem(
                             value: key,
                             child: Row(children: [
@@ -418,7 +575,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                                   Icons.handyman_outlined,
                                   size: 16, color: _kPrimary),
                               const SizedBox(width: 8),
-                              Text(key.tr()),
+                              Expanded(child: Text(key.tr(), overflow: TextOverflow.ellipsis)),
                             ]))).toList(),
                     onChanged: (v) => _onProfessionChanged(v!)))),
               const SizedBox(height: 20),
@@ -453,6 +610,40 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                 }).toList()),
               const SizedBox(height: 20),
 
+              // ── Spôsob ponuky (v195n) ─────────────────────────────────
+              if (_showModes) ...[
+                _sectionTitle('req_mode'.tr(), Icons.tune_outlined),
+                const SizedBox(height: 10),
+                for (final m in const ['h', 'd', 'i'])
+                  if (_modes.contains(m)) _modeTile(m),
+                const SizedBox(height: 12),
+              ],
+
+              // ── Obdobie prenájmu / presný termín (v195m) ───────────────
+              if (_rent) ...[
+                _sectionTitle('rent_period'.tr(), Icons.event_outlined),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _pickRentRange,
+                  icon: const Icon(Icons.date_range_outlined),
+                  label: Text(_rentRange == null
+                      ? 'rent_period_pick'.tr()
+                      : '${_fmtD(_rentRange!.start)} – ${_fmtD(_rentRange!.end)}')),
+                const SizedBox(height: 20),
+              ],
+              if (_needsExact) ...[
+                _sectionTitle('exact_term'.tr(), Icons.event_available_outlined),
+                const SizedBox(height: 6),
+                Text('exact_term_hint_req'.tr(),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _pickExact,
+                  icon: const Icon(Icons.schedule_outlined),
+                  label: Text(_exactAt == null ? 'exact_term_pick'.tr() : _fmtDT(_exactAt!))),
+                const SizedBox(height: 20),
+              ],
+
               // ── Description ────────────────────────────────────────────
               _sectionTitle('describeIssue'.tr(), Icons.description_outlined),
               const SizedBox(height: 10),
@@ -485,6 +676,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                 icon: Icons.location_on_outlined),
               const SizedBox(height: 20),
 
+              if (!(_showModes && _modeEff == 'h')) ...[ // v195n: pri hodinách bez rozpočtu
               // ── Budget ─────────────────────────────────────────────────
               _sectionTitle('budgetEur'.tr(), Icons.euro_outlined),
               const SizedBox(height: 10),
@@ -501,6 +693,8 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                   return null;
                 }),
               const SizedBox(height: 20),
+
+              ],
 
               // ── Timeframe ──────────────────────────────────────────────
               _sectionTitle('whenNeeded'.tr(), Icons.schedule_outlined),

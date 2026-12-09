@@ -24,6 +24,9 @@ class BillingFormController {
   final TextEditingController dic = TextEditingController();
   final TextEditingController icDph = TextEditingController();
   final TextEditingController iban = TextEditingController();
+  final TextEditingController payHandle = TextEditingController(); // v185
+  final TextEditingController payRouting = TextEditingController();
+  final TextEditingController payAccount = TextEditingController();
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
 
   String country = 'Slovakia';
@@ -33,6 +36,7 @@ class BillingFormController {
   String providerType = 'company';
   bool vatPayer = false;
   bool selfBillingConsent = false;
+  String payMethod = ''; // v185: US/CA zelle | interac | ach | check | cash
 
   /// Spustí validáciu všetkých polí formulára (zobrazí chyby pri poliach).
   bool validate() => formKey.currentState?.validate() ?? false;
@@ -52,6 +56,10 @@ class BillingFormController {
     vatPayer = p.vatPayer;
     icDph.text = p.icDph;
     iban.text = p.iban;
+    payMethod = p.payMethod;
+    payHandle.text = p.payHandle;
+    payRouting.text = p.payRouting;
+    payAccount.text = p.payAccount;
     selfBillingConsent = p.selfBillingConsent;
   }
 
@@ -70,7 +78,7 @@ class BillingFormController {
     final company = isCraftsman ? !isPrivate : isCompany;
     final name =
         (company ? legalName.text : (fallbackName ?? legalName.text)).trim();
-    final vat = company && vatPayer;
+    final vat = company && vatPayer && !_noVatCountry(countryCode);
 
     return BillingProfile(
       role: role,
@@ -83,13 +91,17 @@ class BillingFormController {
       countryCode: countryCodeOverride ?? countryCode,
       isCompany: company,
       providerType: isCraftsman ? providerType : 'company',
-      ico: company ? ico.text.trim() : '',
+      ico: company ? BillingValidators.normIco(ico.text, countryCodeOverride ?? countryCode) : '',
       dic: company ? dic.text.trim() : '',
       vatPayer: vat,
       icDph: vat ? icDph.text.replaceAll(RegExp(r'\s+'), '').toUpperCase() : '',
       iban: isCraftsman
           ? iban.text.replaceAll(RegExp(r'\s+'), '').toUpperCase()
           : '',
+      payMethod: isCraftsman ? payMethod : '',
+      payHandle: isCraftsman && (payMethod == 'zelle' || payMethod == 'interac') ? payHandle.text.trim() : '',
+      payRouting: isCraftsman && payMethod == 'ach' ? payRouting.text.replaceAll(RegExp(r'\s+'), '') : '',
+      payAccount: isCraftsman && payMethod == 'ach' ? payAccount.text.replaceAll(RegExp(r'\s+'), '') : '',
       selfBillingConsent: isCraftsman && !isPrivate ? selfBillingConsent : false,
     );
   }
@@ -104,6 +116,9 @@ class BillingFormController {
     dic.dispose();
     icDph.dispose();
     iban.dispose();
+    payHandle.dispose();
+    payRouting.dispose();
+    payAccount.dispose();
   }
 }
 
@@ -165,6 +180,76 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF1E293B))),
       ]);
+
+  // v185: USA/Kanada - platobné údaje namiesto IBANu
+  List<Widget> _payFieldsNA() {
+    final ca = _c.countryCode == 'CA';
+    final methods = ca ? ['interac', 'ach', 'check', 'cash'] : ['zelle', 'ach', 'check', 'cash'];
+    final cur = methods.contains(_c.payMethod) ? _c.payMethod : null;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: DropdownButtonFormField<String>(
+          value: cur,
+          isExpanded: true,
+          validator: (v) => v == null ? 'billing_err_required'.tr() : null,
+          decoration: InputDecoration(
+            labelText: 'pay_method'.tr(),
+            prefixIcon: const Icon(Icons.payments_outlined),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: _kPrimary, width: 2),
+            ),
+          ),
+          items: [
+            for (final m in methods)
+              DropdownMenuItem(value: m, child: Text('pay_method_$m'.tr())),
+          ],
+          onChanged: (v) => setState(() => _c.payMethod = v ?? ''),
+        ),
+      ),
+      if (cur == 'zelle' || cur == 'interac')
+        _field(
+          _c.payHandle,
+          'pay_handle_$cur'.tr(),
+          Icons.alternate_email,
+          keyboardType: TextInputType.emailAddress,
+          validator: (v) => (v == null || v.trim().length < 5) ? 'billing_err_required'.tr() : null,
+        ),
+      if (cur == 'ach') ...[
+        _field(
+          _c.payRouting,
+          (ca ? 'pay_routing_ca' : 'pay_routing_us').tr(),
+          Icons.account_balance_outlined,
+          keyboardType: TextInputType.number,
+          validator: (v) {
+            final d = (v ?? '').replaceAll(RegExp(r'[\s-]'), '');
+            if (!RegExp(r'^[0-9]+$').hasMatch(d)) return 'billing_err_required'.tr();
+            if (!ca && d.length != 9) return 'billing_err_required'.tr();
+            if (ca && d.length != 8) return 'billing_err_required'.tr();
+            return null;
+          },
+        ),
+        _field(
+          _c.payAccount,
+          'pay_account'.tr(),
+          Icons.numbers_outlined,
+          keyboardType: TextInputType.number,
+          validator: (v) {
+            final d = (v ?? '').replaceAll(RegExp(r'\s'), '');
+            return RegExp(r'^[0-9]{4,17}$').hasMatch(d) ? null : 'billing_err_required'.tr();
+          },
+        ),
+      ],
+      if (cur == 'check' || cur == 'cash')
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text('pay_hint_$cur'.tr(),
+              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700, height: 1.35)),
+        ),
+    ];
+  }
 
   Widget _field(
     TextEditingController ctrl,
@@ -316,15 +401,29 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
             ),
 
           if (showCompany) ...[
-            _field(_c.ico, 'billing_ico'.tr(), Icons.numbers_outlined,
+            _field(_c.ico, _c.countryCode == 'US' ? 'EIN' : (_c.countryCode == 'CA' ? 'Business No.' : 'billing_ico'.tr()), Icons.numbers_outlined,
                 validator: (v) =>
                     BillingValidators.ico(v, countryCode: _c.countryCode),
                 keyboardType: TextInputType.text),
-            _field(_c.dic, 'billing_dic'.tr(), Icons.numbers_outlined,
+            if (_c.countryCode != 'US' && _c.countryCode != 'CA') _field(_c.dic, 'billing_dic'.tr(), Icons.numbers_outlined,
                 validator: (v) =>
-                    BillingValidators.dic(v, countryCode: _c.countryCode),
+                    BillingValidators.dic(v, countryCode: _c.countryCode, vatPayer: _c.vatPayer),
                 keyboardType: TextInputType.text),
-            SwitchListTile(
+            if (_noVatCountry(_c.countryCode))
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue.shade100)),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.info_outline, size: 18, color: Colors.blue.shade700),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('billing_us_tax_note'.tr(),
+                      style: TextStyle(fontSize: 12.5, color: Colors.blue.shade900, height: 1.35))),
+                ])), // v181
+            if (!_noVatCountry(_c.countryCode)) SwitchListTile(
               contentPadding: EdgeInsets.zero,
               activeColor: _kPrimary,
               value: _c.vatPayer,
@@ -333,10 +432,10 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w600)),
             ),
-            if (_c.vatPayer)
+            if (_c.vatPayer && !_noVatCountry(_c.countryCode))
               _field(
                 _c.icDph,
-                'billing_ic_dph'.tr(),
+                'billing_ic_dph'.tr().replaceAll('SK1234567890', _vatExample(_c.countryCode)),
                 Icons.numbers_outlined,
                 validator: (v) =>
                     BillingValidators.icDph(v, countryCode: _c.countryCode),
@@ -346,7 +445,8 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
 
           if (_isCraftsman) ...[
             const SizedBox(height: 4),
-            _field(
+            if (!BillingValidators.needsIban(_c.countryCode)) ..._payFieldsNA(), // v185
+            if (BillingValidators.needsIban(_c.countryCode)) _field(
               _c.iban,
               'billing_iban'.tr(),
               Icons.account_balance_outlined,
@@ -390,5 +490,18 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
         ],
       ),
     );
+  }
+}
+// v172: USA/Kanada nemajú DPH (outside_scope), príklady IČ DPH podľa krajiny
+bool _noVatCountry(String c) => c == 'US' || c == 'CA';
+String _vatExample(String c) {
+  switch (c) {
+    case 'CZ': return 'CZ12345678';
+    case 'DE': return 'DE123456789';
+    case 'AT': return 'ATU12345678';
+    case 'PL': return 'PL1234567890';
+    case 'HU': return 'HU12345678';
+    case 'ES': return 'ESX1234567X';
+    default: return 'SK1234567890';
   }
 }

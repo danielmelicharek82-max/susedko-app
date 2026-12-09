@@ -29,6 +29,16 @@ class BillingValidators {
   static const noIbanCountries = {'US', 'CA'};
   static bool needsIban(String countryCode) => !noIbanCountries.contains(countryCode);
 
+  /// v137: český neplatiteľ DPH nemusí mať / poznať DIČ.
+  static bool dicOptional(String countryCode, bool vatPayer) => countryCode == 'CZ' && !vatPayer;
+
+  /// v137: české IČO bez úvodných núl (napr. 123456) doplní na 8 číslic.
+  static String normIco(String s, String countryCode) {
+    final c = _compact(s);
+    if (countryCode == 'CZ' && RegExp(r'^[0-9]{1,7}$').hasMatch(c)) return c.padLeft(8, '0');
+    return s.trim();
+  }
+
   static bool isValidZip(String s, String countryCode) {
     final v = s.trim();
     if (countryCode == 'US') return RegExp(r'^[0-9]{5}(-[0-9]{4})?$').hasMatch(v);
@@ -60,15 +70,21 @@ class BillingValidators {
   }
 
   static bool isValidIcDph(String s, String countryCode) {
-    final v = _compact(s);
+    // v170b: rovnaké formáty ako server (functions/markets.js VAT_ID_RE), medzery/bodky/pomlčky sa ignorujú.
+    final v = _compact(s).replaceAll(RegExp(r'[.\-/]'), '');
     if (countryCode == 'SK') return RegExp(r'^SK[0-9]{10}$').hasMatch(v);
     if (countryCode == 'CZ') return RegExp(r'^CZ[0-9]{8,10}$').hasMatch(v);
+    if (countryCode == 'DE') return RegExp(r'^DE[0-9]{9}$').hasMatch(v);
+    if (countryCode == 'AT') return RegExp(r'^ATU[0-9]{8}$').hasMatch(v);
+    if (countryCode == 'PL') return RegExp(r'^PL[0-9]{10}$').hasMatch(v);
+    if (countryCode == 'HU') return RegExp(r'^HU[0-9]{8}$').hasMatch(v);
+    if (countryCode == 'ES') return RegExp(r'^ES[A-Z0-9][0-9]{7}[A-Z0-9]$').hasMatch(v);
     return v.length >= 4;
   }
 
   /// České IČO: 8 číslic s kontrolnou číslicou (mod 11).
   static bool isValidCzIco(String s) {
-    final v = _compact(s);
+    final v = normIco(s, 'CZ');
     if (!RegExp(r'^[0-9]{8}$').hasMatch(v)) return false;
     var sum = 0;
     for (var i = 0; i < 7; i++) {
@@ -113,19 +129,27 @@ class BillingValidators {
     return isValidZip(v!, countryCode) ? null : 'billing_err_zip'.tr();
   }
 
+  /// v170: USA/Kanada – IČO/DIČ/IČ DPH nie sú povinné (prázdne = v poriadku).
+  static bool _naOptional(String? v, String countryCode) =>
+      (countryCode == 'US' || countryCode == 'CA') && (v == null || v.trim().isEmpty);
+
   static String? ico(String? v, {required String countryCode}) {
+    if (_naOptional(v, countryCode)) return null;
     final e = notEmpty(v);
     if (e != null) return e;
     return isValidIco(v!, countryCode) ? null : 'billing_err_ico'.tr();
   }
 
-  static String? dic(String? v, {required String countryCode}) {
+  static String? dic(String? v, {required String countryCode, bool vatPayer = true}) {
+    if (_naOptional(v, countryCode)) return null;
+    if (dicOptional(countryCode, vatPayer) && (v == null || v.trim().isEmpty)) return null;
     final e = notEmpty(v);
     if (e != null) return e;
     return isValidDic(v!, countryCode) ? null : 'billing_err_dic'.tr();
   }
 
   static String? icDph(String? v, {required String countryCode}) {
+    if (_naOptional(v, countryCode)) return null;
     final e = notEmpty(v);
     if (e != null) return e;
     return isValidIcDph(v!, countryCode) ? null : 'billing_err_ic_dph'.tr();

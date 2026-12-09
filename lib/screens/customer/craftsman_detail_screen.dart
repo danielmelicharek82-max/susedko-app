@@ -12,6 +12,9 @@ import '../chat_screen.dart';
 import '../../services/chat_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'create_work_order_screen.dart';
+import 'broadcast_request_screen.dart'; // v173
+import '../../utils/provider_policy.dart'; // v173
+import '../../utils/provider_policy.dart';
 import 'service_request_screen.dart';
 
 const _kPrimary = Color(0xFF2563EB);
@@ -65,7 +68,7 @@ class _CraftsmanDetailScreenState
     final professions = c.skills.isNotEmpty
         ? c.skills.map((s) => s.startsWith('prof_') ? s.tr() : s).join(', ')
         : (c.profession.startsWith('prof_') ? c.profession.tr() : c.profession);
-    final rate = c.displayRateForCustomer != null
+    final rate = ((c.displayRateForCustomer ?? 0) > 0 && !(c.skills.isNotEmpty && c.skills.every(isGoodsProfession)))
         ? '\n💶 ${c.displayRateForCustomer!.toStringAsFixed(0)} ${c.currencySymbol}/h${c.showsVatTag ? ' ${'price_incl_vat'.tr()}' : ''}' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n$professions$city$rate\n\n'
@@ -76,9 +79,13 @@ class _CraftsmanDetailScreenState
   @override
   Widget build(BuildContext context) {
     final c = widget.craftsman;
-    final displayRate = c.displayRateForCustomer;
-    final profLabel = c.profession.startsWith('prof_')
-        ? c.profession.tr() : c.profession;
+    final _dr = c.displayRateForCustomer;
+    final displayRate = (_dr != null && _dr > 0) ? _dr : null;
+    String lbl(String s) => s.startsWith('prof_') ? s.tr() : s;
+    final sk = c.skills.isNotEmpty ? c.skills : [c.profession];
+    final _ordered = [...sk.where((s) => !isGoodsProfession(s)), ...sk.where(isGoodsProfession)];
+    final profLabel = _ordered.length > 1
+        ? '${lbl(_ordered.first)} +${_ordered.length - 1}' : lbl(_ordered.first);
 
     return Scaffold(
       backgroundColor: _kBg,
@@ -189,7 +196,11 @@ class _CraftsmanDetailScreenState
                   Container(width: 1, height: 50,
                       color: Colors.grey.shade200),
                   // Price
-                  if (displayRate != null)
+                  if (c.skills.isNotEmpty && c.skills.every(isGoodsProfession))
+                    Expanded(child: _statBox(
+                      icon: Icons.sell_outlined, iconColor: _kPrimary,
+                      value: 'cp_sellsGoods'.tr(), label: '')),
+                  if (displayRate != null && !(c.skills.isNotEmpty && c.skills.every(isGoodsProfession)))
                     Expanded(child: _statBox(
                       icon: Icons.euro_rounded,
                       iconColor: _kPrimary,
@@ -421,7 +432,13 @@ class _CraftsmanDetailScreenState
               GestureDetector(
                 onTap: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) =>
-                        CreateWorkOrderScreen(
+                        _isGoodsOnlySeller(widget.craftsman)
+                            ? BroadcastRequestScreen(
+                                initialProfessions: const ['prof_tovary_vyrobky'],
+                                targetCraftsmanId: widget.craftsman.id,
+                                targetCraftsmanName: widget.craftsman.name,
+                                targetMarket: widget.craftsman.market)
+                            : CreateWorkOrderScreen(
                             craftsman: widget.craftsman,
                             initialProfession:
                                 widget.craftsman.profession))),
@@ -443,13 +460,14 @@ class _CraftsmanDetailScreenState
                     const Icon(Icons.work_outline,
                         color: Colors.white, size: 20),
                     const SizedBox(width: 10),
-                    Text('craftsmanDetail_book'.tr(),
+                    Text((_isGoodsOnlySeller(widget.craftsman) ? 'craftsmanDetail_requestQuote' : 'craftsmanDetail_book').tr(),
                         style: const TextStyle(color: Colors.white,
                             fontSize: 16, fontWeight: FontWeight.bold)),
                   ]))),
               const SizedBox(height: 12),
 
               // Send request — secondary
+              if (!_isGoodsOnlySeller(widget.craftsman)) ...[ // v178
               GestureDetector(
                 onTap: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) =>
@@ -480,6 +498,7 @@ class _CraftsmanDetailScreenState
                             fontWeight: FontWeight.w600)),
                   ]))),
               const SizedBox(height: 12),
+              ],
 
               // Send a message — tertiary (opens/creates chat, no
               // booking/request required first)
@@ -666,3 +685,7 @@ class _CraftsmanDetailScreenState
           child,
         ]));
 }
+
+// v173: predajca len tovaru -> dopyt na cenovú ponuku (server odmietne tovar bez ponuky)
+bool _isGoodsOnlySeller(Craftsman c) =>
+    (c.skills.isNotEmpty ? c.skills : [c.profession]).every(isGoodsProfession);

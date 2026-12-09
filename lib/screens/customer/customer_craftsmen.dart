@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp, FirebaseFirestore;
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../models/craftsman.dart';
 import '../../models/service_request.dart';
@@ -16,7 +16,12 @@ import '../auth/craftsman_register_form.dart';
 import 'craftsman_detail_screen.dart';
 import 'broadcast_request_screen.dart';
 import 'request_interested_screen.dart';
+import 'create_work_order_screen.dart';
+import '../../models/work_order.dart';
+import 'customer_home.dart';
+import 'customer_work_orders_screen.dart';
 import '../../utils/pricing.dart';
+import '../../utils/provider_policy.dart';
 import '../../utils/markets.dart'; // v43-budget
 
 const _kPrimary = Color(0xFF2563EB);
@@ -100,23 +105,9 @@ class _CustomerCraftsmenScreenState extends State<CustomerCraftsmenScreen>
                       ])),
                 ])),
             ),
-            bottom: TabBar(
-              controller: _tabController,
-              indicatorColor: Colors.white,
-              indicatorWeight: 3,
-              labelColor: Colors.white,
-              unselectedLabelColor: Colors.white60,
-              labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              tabs: [
-                Tab(icon: const Icon(Icons.search, size: 18), text: 'search'.tr()),
-                Tab(icon: const Icon(Icons.campaign_outlined, size: 18),
-                    text: 'myRequests'.tr()),
-              ]),
           ),
         ],
-        body: TabBarView(
-          controller: _tabController,
-          children: [_CraftsmenTab(), _MyBroadcastsTab()]),
+        body: _CraftsmenTab(), // dopyty sú v spodnej lište v záložke Dopyty (v145)
       ),
     );
   }
@@ -270,120 +261,20 @@ class _CraftsmenTab extends StatelessWidget {
   }
 }
 
-// ── TAB 2 ─────────────────────────────────────────────────────────────────────
-class _MyBroadcastsTab extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return Center(child: Text('notLoggedIn'.tr()));
-
-    return StreamBuilder<List<ServiceRequest>>(
-      stream: ServiceRequestService.watchCustomerBroadcasts(uid),
-      builder: (ctx, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator(color: _kPrimary));
-        }
-        final requests = snap.data ?? [];
-
-        return Column(children: [
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _kPrimary.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.campaign_outlined, size: 18, color: _kPrimary)),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('broadcastRequest_title'.tr(),
-                    style: const TextStyle(fontWeight: FontWeight.bold,
-                        fontSize: 15, color: Color(0xFF1E293B))),
-                Text('activeRequests'.tr(namedArgs: {'count': requests.length.toString()}),
-                    style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-              ])),
-              GestureDetector(
-                onTap: () => Navigator.push(ctx,
-                    MaterialPageRoute(builder: (_) => const BroadcastRequestScreen())),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [_kDeep, _kPrimary],
-                      begin: Alignment.topLeft, end: Alignment.bottomRight),
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [BoxShadow(color: _kPrimary.withOpacity(0.3),
-                      blurRadius: 6, offset: const Offset(0, 2))]),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.add, color: Colors.white, size: 16),
-                    const SizedBox(width: 6),
-                    Text('newRequest'.tr(), style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                  ]))),
-            ])),
-          Expanded(
-            child: requests.isEmpty
-                ? _buildEmpty(ctx)
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                    itemCount: requests.length,
-                    itemBuilder: (ctx, i) => _BroadcastCard(request: requests[i]))),
-        ]);
-      });
-  }
-
-  Widget _buildEmpty(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [
-              _kPrimary.withOpacity(0.1), _kAccent.withOpacity(0.06)],
-              begin: Alignment.topLeft, end: Alignment.bottomRight),
-            shape: BoxShape.circle),
-          child: Icon(Icons.campaign_outlined, size: 52,
-              color: _kPrimary.withOpacity(0.5))),
-        const SizedBox(height: 20),
-        Text('requestsEmpty'.tr(), textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
-                color: Color(0xFF1E293B))),
-        const SizedBox(height: 8),
-        Text('broadcastRequest_info'.tr(), textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Colors.grey.shade500, height: 1.5)),
-        const SizedBox(height: 28),
-        GestureDetector(
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(builder: (_) => const BroadcastRequestScreen())),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [_kDeep, _kPrimary],
-                begin: Alignment.topLeft, end: Alignment.bottomRight),
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [BoxShadow(color: _kPrimary.withOpacity(0.3),
-                blurRadius: 10, offset: const Offset(0, 4))]),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.campaign_outlined, color: Colors.white, size: 18),
-              const SizedBox(width: 10),
-              Text('broadcastRequest_submit'.tr(), style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-            ]))),
-      ])));
-}
-
 // ── Broadcast card ────────────────────────────────────────────────────────────
-class _BroadcastCard extends StatelessWidget {
+/// Karta dopytu (hromadného alebo z neho vzniknutého) — používa ju aj záložka Dopyty.
+/// [order] = objednávka, ktorá z dopytu vznikla (ak už existuje).
+class RequestOverviewCard extends StatelessWidget {
   final ServiceRequest request;
-  const _BroadcastCard({required this.request});
+  final WorkOrder? order;
+  const RequestOverviewCard({super.key, required this.request, this.order});
 
   @override
   Widget build(BuildContext context) {
     final r               = request;
     final interestedCount = r.interestedCraftsmanIds.length;
     final isOpen          = r.status == ServiceRequestStatus.open;
+    final isFilled        = (r.rawData['status'] ?? '').toString() == 'filled';
     final profLabel       = r.profession.startsWith('prof_')
         ? r.profession.tr() : r.profession;
 
@@ -423,16 +314,34 @@ class _BroadcastCard extends StatelessWidget {
                     fontSize: 12, fontWeight: FontWeight.bold)),
               ])),
             const SizedBox(width: 8),
-            Expanded(child: Text(r.category,
+            Expanded(child: Text(r.category.tr(), // v176
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
                 overflow: TextOverflow.ellipsis)),
-            _StatusBadge(status: r.status),
+            _StatusBadge(status: r.status, filled: isFilled),
           ])),
 
         // Body
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // v177: cielený dopyt – meno predajcu
+            if (r.rawData['targetCraftsmanId'] != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _kPrimary.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: _kPrimary.withOpacity(0.25))),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.person_pin_outlined, size: 14, color: _kPrimary),
+                  const SizedBox(width: 6),
+                  Flexible(child: Text(
+                    'bc_target_chip'.tr(namedArgs: {'name': (r.rawData['targetCraftsmanName'] ?? '').toString()}),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _kPrimary),
+                    overflow: TextOverflow.ellipsis)),
+                ])),
+              const SizedBox(height: 10),
+            ],
 
             Container(
               width: double.infinity,
@@ -481,7 +390,7 @@ class _BroadcastCard extends StatelessWidget {
                     interestedCount > 0
                         ? 'openRequests_interested_count'.tr(namedArgs: {
                             'count': interestedCount.toString()})
-                        : 'waitingForCraftsmen'.tr(),
+                        : (r.rawData['targetCraftsmanId'] != null ? 'bc_target_waiting' : 'waitingForCraftsmen').tr(namedArgs: {'name': (r.rawData['targetCraftsmanName'] ?? '').toString()}), // v176
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500,
                         color: interestedCount > 0
                             ? Colors.green.shade700 : Colors.grey.shade500),
@@ -518,6 +427,48 @@ class _BroadcastCard extends StatelessWidget {
                           color: Colors.white, fontWeight: FontWeight.bold,
                           fontSize: 13)),
                     ]))),
+              ] else if (order != null) ...[
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () {
+                    CustomerWorkOrdersScreen.requestedTab.value = 0;
+                    CustomerHomeScreen.requestedIndex.value = 2;
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _kPrimary.withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _kPrimary.withOpacity(0.25))),
+                    child: Row(children: [
+                      const Icon(Icons.assignment_turned_in_outlined,
+                          size: 16, color: _kPrimary),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('requestOrderCreated'.tr(),
+                          style: const TextStyle(fontSize: 13, color: _kPrimary,
+                              fontWeight: FontWeight.w600))),
+                      const Icon(Icons.chevron_right, size: 18, color: _kPrimary),
+                    ]))),
+              ] else if (r.isCancelled) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300)),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.cancel_outlined, size: 14, color: Colors.grey.shade600),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(
+                        r.cancelReason == 'customer'
+                            ? 'requestCancelledByCustomer'.tr()
+                            : r.cancelReason == 'auto_expired'
+                                ? 'requestCancelledExpired'.tr()
+                                : 'requestStatusCancelled'.tr(),
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700,
+                            fontWeight: FontWeight.w500))),
+                  ])),
               ] else if (!isOpen) ...[
                 const SizedBox(height: 8),
                 Container(
@@ -530,7 +481,9 @@ class _BroadcastCard extends StatelessWidget {
                     Icon(Icons.check_circle_outline,
                         size: 14, color: Colors.green.shade700),
                     const SizedBox(width: 6),
-                    Text('requestAlreadyHandled'.tr(), style: TextStyle(
+                    Text(r.craftsmanName != null && r.craftsmanName!.isNotEmpty
+                        ? 'requestSelectedInfo'.tr(namedArgs: {'name': r.craftsmanName!})
+                        : 'requestAlreadyHandled'.tr(), style: TextStyle(
                         fontSize: 12, color: Colors.green.shade700,
                         fontWeight: FontWeight.w500)),
                   ])),
@@ -547,8 +500,8 @@ class _BroadcastCard extends StatelessWidget {
             const Divider(height: 1, color: Color(0xFFEFF2F7)),
             const SizedBox(height: 10),
 
-            // Edit / Delete row
-            Row(children: [
+            // Upraviť / Zrušiť (len otvorený dopyt); inak len „Skryť z prehľadu“
+            if (isOpen) Row(children: [
               Expanded(child: GestureDetector(
                 onTap: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) =>
@@ -584,10 +537,10 @@ class _BroadcastCard extends StatelessWidget {
                             child: Icon(Icons.delete_outline_rounded,
                                 color: Colors.red.shade500, size: 30)),
                           const SizedBox(height: 16),
-                          Text('delete'.tr(), style: const TextStyle(
+                          Text('requestCancelTitle'.tr(), style: const TextStyle(
                               fontSize: 18, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
-                          Text('$profLabel — ${r.category}',
+                          Text('$profLabel — ${r.category}\n\n${'requestCancelDesc'.tr()}',
                               textAlign: TextAlign.center,
                               style: TextStyle(fontSize: 13,
                                   color: Colors.grey.shade500)),
@@ -600,7 +553,7 @@ class _BroadcastCard extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   color: Colors.grey.shade100,
                                   borderRadius: BorderRadius.circular(12)),
-                                child: Center(child: Text('cancel'.tr(),
+                                child: Center(child: Text('requestCancelNo'.tr(),
                                     style: const TextStyle(fontWeight: FontWeight.w600,
                                         color: Colors.black54)))))),
                             const SizedBox(width: 12),
@@ -614,13 +567,23 @@ class _BroadcastCard extends StatelessWidget {
                                   boxShadow: [BoxShadow(
                                     color: Colors.red.withOpacity(0.3),
                                     blurRadius: 8, offset: const Offset(0, 3))]),
-                                child: Center(child: Text('delete'.tr(),
+                                child: Center(child: Text('requestCancelConfirm'.tr(),
                                     style: const TextStyle(color: Colors.white,
                                         fontWeight: FontWeight.bold)))))),
                           ]),
                         ]))));
                   if (ok == true) {
-                    await ServiceRequestService.deleteBroadcastRequest(r.id);
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await ServiceRequestService.cancelRequest(r.id);
+                      messenger.showSnackBar(SnackBar(
+                          content: Text('requestCancelledSnack'.tr()),
+                          backgroundColor: Colors.green));
+                    } catch (e) {
+                      messenger.showSnackBar(SnackBar(
+                          content: Text(e.toString().replaceFirst('Exception: ', '')),
+                          backgroundColor: Colors.red));
+                    }
                   }
                 },
                 child: Container(
@@ -632,10 +595,28 @@ class _BroadcastCard extends StatelessWidget {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.delete_outline, size: 15, color: Colors.red),
                     const SizedBox(width: 6),
-                    Text('delete'.tr(), style: const TextStyle(
+                    Text('requestCancelBtn'.tr(), style: const TextStyle(
                         color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13)),
                   ]))),
-            ]),
+            ]) else if (r.status == ServiceRequestStatus.pending && r.cameFromBroadcast &&
+                order == null && !isFilled)
+              _PendingSelectionActions(request: r)
+            else if (r.status != ServiceRequestStatus.pending ||
+                order != null || isFilled)
+              GestureDetector(
+                onTap: () => ServiceRequestService.hideRequestForCustomer(r.id),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300)),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.visibility_off_outlined, size: 15, color: Colors.grey.shade700),
+                    const SizedBox(width: 6),
+                    Text('requestHideBtn'.tr(), style: TextStyle(
+                        color: Colors.grey.shade700, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ]))),
             const SizedBox(height: 14),
           ])),
       ]));
@@ -754,10 +735,118 @@ class _StillActiveBannerState extends State<_StillActiveBanner> {
     ]));
 }
 
+/// Dopyt po výbere remeselníka, kým nevznikla objednávka: dokončiť objednávku alebo zmeniť výber.
+class _PendingSelectionActions extends StatefulWidget {
+  final ServiceRequest request;
+  const _PendingSelectionActions({required this.request});
+  @override
+  State<_PendingSelectionActions> createState() => _PendingSelectionActionsState();
+}
+
+class _PendingSelectionActionsState extends State<_PendingSelectionActions> {
+  bool _busy = false;
+
+  Future<void> _continue() async {
+    final r = widget.request;
+    final cid = r.craftsmanId;
+    if (cid == null || cid.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final doc = await FirebaseFirestore.instance.collection('craftsmen').doc(cid).get();
+      if (!doc.exists) throw Exception('craftsman');
+      final craftsman = Craftsman.fromFirestore(doc);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => CreateWorkOrderScreen(
+              craftsman: craftsman,
+              serviceRequestId: r.id,
+              initialProfession: r.profession)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _change() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text('requestChangeChoiceTitle'.tr()),
+        content: Text('requestChangeChoiceDesc'.tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('requestCancelNo'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('requestChangeChoiceBtn'.tr())),
+        ]));
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await ServiceRequestService.reopenRequest(widget.request.id);
+      messenger.showSnackBar(SnackBar(
+          content: Text('requestReopenedSnack'.tr()), backgroundColor: Colors.green));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red));
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('requestPendingHint'.tr(),
+          style: TextStyle(fontSize: 12, height: 1.35, color: Colors.grey.shade700)),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: GestureDetector(
+          onTap: _busy ? null : _continue,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [_kDeep, _kPrimary],
+                begin: Alignment.topLeft, end: Alignment.bottomRight),
+              borderRadius: BorderRadius.circular(12)),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.assignment_turned_in_outlined, color: Colors.white, size: 15),
+              const SizedBox(width: 6),
+              Flexible(child: Text('requestContinueOrderBtn'.tr(),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.bold, fontSize: 13))),
+            ])))),
+        const SizedBox(width: 10),
+        Expanded(child: GestureDetector(
+          onTap: _busy ? null : _change,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: _kPrimary.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _kPrimary.withOpacity(0.2))),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.swap_horiz, size: 16, color: _kPrimary),
+              const SizedBox(width: 6),
+              Flexible(child: Text('requestChangeChoiceBtn'.tr(),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: _kPrimary,
+                      fontWeight: FontWeight.bold, fontSize: 13))),
+            ])))),
+      ]),
+    ]);
+}
+
 // ── Status badge ──────────────────────────────────────────────────────────────
 class _StatusBadge extends StatelessWidget {
   final ServiceRequestStatus status;
-  const _StatusBadge({required this.status});
+  final bool filled; // server zapísal status "filled" (dopyt obsadený objednávkou)
+  const _StatusBadge({required this.status, this.filled = false});
 
   @override
   Widget build(BuildContext context) {
@@ -767,8 +856,10 @@ class _StatusBadge extends StatelessWidget {
       ServiceRequestStatus.accepted: (Colors.green,  'requestAcceptedStatus'),
       ServiceRequestStatus.declined: (Colors.red,    'requestDeclinedStatus'),
       ServiceRequestStatus.expired:  (Colors.grey,   'requestExpiredStatus'),
+      ServiceRequestStatus.cancelled: (Colors.grey,  'requestStatusCancelled'),
     };
-    final entry = cfg[status];
+    final (Color, String)? entry =
+        filled ? (Colors.green, 'requestStatusFilled') : cfg[status];
     final color = entry?.$1 ?? _kPrimary;
     final label = entry != null ? entry.$2.tr() : '';
     return Container(
@@ -791,8 +882,11 @@ class _CraftsmanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final profLabel = craftsman.profession.startsWith('prof_')
-        ? craftsman.profession.tr() : craftsman.profession;
+    String lbl(String s) => s.startsWith('prof_') ? s.tr() : s;
+    final sk = craftsman.skills.isNotEmpty ? craftsman.skills : [craftsman.profession];
+    final _ordered = [...sk.where((s) => !isGoodsProfession(s)), ...sk.where(isGoodsProfession)];
+    final profLabel = _ordered.length > 1
+        ? '${lbl(_ordered.first)} +${_ordered.length - 1}' : lbl(_ordered.first);
 
     return GestureDetector(
       onTap: onTap,
@@ -882,7 +976,11 @@ class _CraftsmanCard extends StatelessWidget {
                 const SizedBox(width: 3),
                 Text('(${craftsman.reviewCount})', style: TextStyle(
                     fontSize: 11, color: Colors.grey.shade400)),
-                if (craftsman.displayRateForCustomer != null) ...[
+                if (craftsman.skills.isNotEmpty && craftsman.skills.every(isGoodsProfession)) ...[
+                  const Spacer(),
+                  Text('cp_sellsGoods'.tr(), style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600, color: _kPrimary)),
+                ] else if ((craftsman.displayRateForCustomer ?? 0) > 0) ...[
                   const Spacer(),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

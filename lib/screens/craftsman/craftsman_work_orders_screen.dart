@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../models/work_order.dart';
+import '../../widgets/goods_photo.dart';
 import '../../services/work_order_service.dart';
 import '../chat_screen.dart';
 import '../auth/billing_profile_screen.dart';
@@ -483,6 +484,26 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               fullWidth: true, onTap: () => _cancelFixed(o)),
           ]);
         }
+        if (o.isGoods) {
+          return Column(children: [
+            _infoBanner(
+              icon: Icons.local_shipping_outlined,
+              color: _kPrimary,
+              title: 'goods_confirmed_title'.tr(),
+              text: (o.isRental ? 'rent_confirmed_desc' : 'goods_confirmed_desc').tr()),
+            const SizedBox(height: 12),
+            _primaryBtn(
+              label: (o.isRental ? 'rent_handover_btn' : 'goods_handover_btn').tr(),
+              icon: Icons.local_shipping_outlined,
+              color: Colors.purple,
+              fullWidth: true,
+              onTap: () => _goodsHandover(o)),
+            const SizedBox(height: 8),
+            _outlineBtn(
+              label: 'order_cancel_btn'.tr(), color: Colors.red,
+              fullWidth: true, onTap: () => _cancelFixed(o)),
+          ]);
+        }
         return Column(children: [
           _infoBanner(
             icon: Icons.handyman_outlined,
@@ -505,6 +526,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
         ]);
 
       case WorkOrderStatus.inProgress:
+        if (o.isGoods) return _goodsInProgress(o);
         if (o.isFixed) return _fixedInProgress(o);
         if (o.isMultiDay) return _buildDailyLogsSection(o);
         return Column(children: [
@@ -527,8 +549,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           return _statusBox(
             icon: Icons.hourglass_top_rounded,
             color: Colors.orange,
-            title: 'order_done_sent_title'.tr(),
-            text: 'order_done_sent_desc'.tr(),
+            title: (o.isGoods ? 'goods_sent_title' : 'order_done_sent_title').tr(),
+            text: (o.isGoods ? (o.isRental ? 'rent_sent_desc' : 'goods_sent_desc') : 'order_done_sent_desc').tr(),
             showSupport: false);
         }
         return _statusBox(
@@ -919,16 +941,22 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               fontWeight: FontWeight.bold, fontSize: 12, color: _kPrimary)),
         ]),
         const SizedBox(height: 8),
+        if (o.goodsPhotoUrl != null && o.goodsPhotoUrl!.isNotEmpty) ...[
+          GoodsPhoto(url: o.goodsPhotoUrl!),
+          const SizedBox(height: 8),
+        ],
         Text('order_your_reward'.tr(namedArgs: {
-              'total': (o.craftsmanFixedNet ?? 0).toStringAsFixed(2)}),
+              'total': (o.craftsmanFixedNet ?? 0).toStringAsFixed(2)}).replaceAll('€', o.currencySymbol), // v178
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15,
                 color: Color(0xFF1E293B))),
         if ((o.craftsmanFixedMaterial ?? 0) > 0)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text('order_labor_material'.tr(namedArgs: {
+            child: Text((o.isGoods || o.isRide)
+                ? '${(o.isRental ? 'quote_rent_short' : o.isRide ? 'quote_ride_short' : 'quote_goods_short').tr()} ${(o.craftsmanFixedLabor ?? 0).toStringAsFixed(2)} ${o.currencySymbol} · ${(o.isRental ? 'quote_rent_extra_short' : o.isRide ? 'quote_ride_extra_short' : 'quote_postage_short').tr()} ${(o.craftsmanFixedMaterial ?? 0).toStringAsFixed(2)} ${o.currencySymbol}'
+                : 'order_labor_material'.tr(namedArgs: {
                   'labor': (o.craftsmanFixedLabor ?? 0).toStringAsFixed(2),
-                  'material': (o.craftsmanFixedMaterial ?? 0).toStringAsFixed(2)}),
+                  'material': (o.craftsmanFixedMaterial ?? 0).toStringAsFixed(2)}).replaceAll('€', o.currencySymbol),
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600))),
         if (depStatus != null)
           Padding(
@@ -1233,6 +1261,46 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           SnackBar(content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));
     }
   }
+
+  // ── Tovar: "odovzdané / odoslané" (od tohto momentu sa už nedá zrušiť) ────
+  Future<void> _goodsHandover(WorkOrder o) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text((o.isRental ? 'rent_handover_btn' : 'goods_handover_btn').tr()),
+        content: Text((o.isRental ? 'rent_handover_confirm' : 'goods_handover_confirm').tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('confirm'.tr())),
+        ]));
+    if (ok != true) return;
+    try {
+      if (o.status == WorkOrderStatus.confirmed) {
+        await WorkOrderService.startWork(o.id);
+      }
+      await WorkOrderService.completeFixed(o.id);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));
+    }
+  }
+
+  Widget _goodsInProgress(WorkOrder o) => Column(children: [
+        _infoBanner(
+          icon: Icons.local_shipping_outlined,
+          color: Colors.green,
+          title: 'goods_progress_title'.tr(),
+          text: (o.isRental ? 'rent_progress_desc' : 'goods_progress_desc').tr()),
+        const SizedBox(height: 12),
+        _primaryBtn(
+          label: (o.isRental ? 'rent_handover_btn' : 'goods_handover_btn').tr(),
+          icon: Icons.local_shipping_outlined,
+          color: Colors.green,
+          onTap: () => _goodsHandover(o),
+          fullWidth: true),
+      ]);
 
   Future<void> _confirmComplete(WorkOrder o) async {
     final ok = await showDialog<bool>(

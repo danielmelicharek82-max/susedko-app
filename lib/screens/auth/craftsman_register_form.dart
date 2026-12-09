@@ -1,6 +1,7 @@
 // lib/screens/auth/craftsman_register_form.dart
 
 import 'package:flutter/material.dart';
+import '../../utils/markets.dart'; // v180
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -11,6 +12,8 @@ import '../../utils/billing_validators.dart';
 import 'billing_details_form.dart';
 import '../../widgets/legal_consent_checkbox.dart';
 import '../../utils/legal.dart';
+import '../../utils/provider_policy.dart';
+import '../../widgets/profession_picker.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -84,6 +87,8 @@ const List<String> kAllProfessionKeys = [
   'prof_kurier',
   'prof_dovoz_materialu',
   'prof_odtahova_sluzba',
+  'prof_transfer_letisko',
+  'prof_preprava_osob',
 
   // 🌿 EXTERIÉR / POZEMOK
   'prof_zahradnik',
@@ -178,6 +183,24 @@ const List<String> kAllProfessionKeys = [
   'prof_podkuvac_koni',
   'prof_veterinar_hospodarske',
 
+  // 🔑 PRENÁJOM
+  'prof_prenajom_stroje',
+  'prof_prenajom_lesenie',
+  'prof_prenajom_naradie',
+  'prof_prenajom_plosiny',
+  'prof_prenajom_dodavky',
+  'prof_prenajom_privesy',
+  'prof_prenajom_zahrada',
+  'prof_prenajom_cistiace',
+
+  // 🛍️ TOVARY
+  'prof_tovary_vyrobky',
+  'prof_tovary_stavebny_material',
+  'prof_tovary_okna_dvere',
+  'prof_tovary_podlahy_obklady',
+  'prof_tovary_nabytok_miera',
+  'prof_tovary_kovovyroba',
+  'prof_tovary_naradie_stroje',
   // 📐 PROJEKTOVANIE A STAVEBNÉ SLUŽBY
   'prof_projektant',
   'prof_architekt',
@@ -187,6 +210,7 @@ const List<String> kAllProfessionKeys = [
   'prof_stavebny_inzinier',
   'prof_energeticky_certifikator',
   'prof_technik_poziarnej_ochrany',
+  'prof_znalec',
 ];
 
 
@@ -260,6 +284,8 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_kurier': Icons.delivery_dining_outlined,
   'prof_dovoz_materialu': Icons.local_shipping_outlined,
   'prof_odtahova_sluzba': Icons.car_crash_outlined,
+  'prof_transfer_letisko': Icons.airport_shuttle_outlined,
+  'prof_preprava_osob': Icons.directions_bus_outlined,
 
   // EXTERIÉR
   'prof_zahradnik': Icons.grass_outlined,
@@ -354,6 +380,25 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_podkuvac_koni': Icons.pets_outlined,
   'prof_veterinar_hospodarske': Icons.pets_outlined,
 
+  // PRENÁJOM
+  'prof_prenajom_stroje': Icons.agriculture_outlined,
+  'prof_prenajom_lesenie': Icons.stairs_outlined,
+  'prof_prenajom_naradie': Icons.handyman_outlined,
+  'prof_prenajom_plosiny': Icons.elevator_outlined,
+  'prof_prenajom_dodavky': Icons.local_shipping_outlined,
+  'prof_prenajom_privesy': Icons.rv_hookup_outlined,
+  'prof_prenajom_zahrada': Icons.grass_outlined,
+  'prof_prenajom_cistiace': Icons.cleaning_services_outlined,
+
+  // TOVARY
+  'prof_tovary_vyrobky': Icons.storefront_outlined,
+  'prof_tovary_stavebny_material': Icons.construction_outlined,
+  'prof_tovary_okna_dvere': Icons.window_outlined,
+  'prof_tovary_podlahy_obklady': Icons.grid_view_outlined,
+  'prof_tovary_nabytok_miera': Icons.chair_outlined,
+  'prof_tovary_kovovyroba': Icons.precision_manufacturing_outlined,
+  'prof_tovary_naradie_stroje': Icons.handyman_outlined,
+
   // PROJEKTOVANIE A STAVEBNÉ SLUŽBY
   'prof_projektant': Icons.architecture_outlined,
   'prof_architekt': Icons.home_work_outlined,
@@ -363,6 +408,7 @@ const Map<String, IconData> kProfessionIcons = {
   'prof_stavebny_inzinier': Icons.precision_manufacturing_outlined,
   'prof_energeticky_certifikator': Icons.energy_savings_leaf_outlined,
   'prof_technik_poziarnej_ochrany': Icons.fire_extinguisher_outlined,
+  'prof_znalec': Icons.gavel_outlined,
 };
 
 class CraftsmanRegisterForm extends StatefulWidget {
@@ -386,16 +432,29 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
   bool _isLoading       = false;
   bool _passwordVisible = false;
   bool _acceptedTerms   = false;
+  bool _licenceOk       = false; // v195: oprávnenie na prepravu osôb
   final Set<String> _selectedProfessionKeys = {};
 
   late final List<String> _countryNames;
   String _selectedCountry     = 'Slovakia';
   String _selectedCountryCode = 'SK';
+  bool _allowPrivate = false;
 
   @override
   void initState() {
     super.initState();
-    _countryNames = countryMap.keys.toList()..sort();
+    _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()); // v180
+    _loadPrivateFlag();
+  }
+
+  Future<void> _loadPrivateFlag() async {
+    try {
+      final d = await FirebaseFirestore.instance
+          .collection('config').doc('pricing').get();
+      if (mounted) {
+        setState(() => _allowPrivate = d.data()?['privateProvidersEnabled'] == true);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -456,9 +515,17 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
           backgroundColor: Colors.orange));
       return;
     }
+    // v195: preprava osôb vyžaduje potvrdenie oprávnenia (licencia / koncesia).
+    if (needsTransportLicence(_selectedProfessionKeys) && !_licenceOk) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('licence_transport_required'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
     // Hodinová sadzba (aspoň orientačná) je povinná – bez nej nemožno posielať ponuky ani záujem.
+    final _goodsOnly = _selectedProfessionKeys.isNotEmpty && _selectedProfessionKeys.every(isGoodsProfession);
     final _rateCheck = double.tryParse(_hourlyRateController.text.trim().replaceAll(',', '.'));
-    if (_rateCheck == null || _rateCheck <= 0) {
+    if (!_goodsOnly && (_rateCheck == null || _rateCheck <= 0)) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('hourlyRateRequired'.tr()),
           backgroundColor: Colors.orange));
@@ -483,6 +550,17 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
       return;
     }
 
+    // Súkromná osoba smie robiť len vybrané profesie.
+    if (_billing.providerType == 'private' &&
+        !privateAllowedAll(_selectedProfessionKeys)) {
+      final notOk = _selectedProfessionKeys
+          .where((k) => !privateAllowed(k)).map((k) => k.tr()).join(', ');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('private_switch_blocked'.tr(namedArgs: {'list': notOk})),
+          backgroundColor: Colors.orange));
+      return;
+    }
+
     setState(() => _isLoading = true);
     try {
       final credential = await FirebaseAuth.instance
@@ -503,9 +581,11 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
         'profession':    professionsList.first,
         'category':      '',
         'skills':        professionsList,
+        if (needsTransportLicence(professionsList)) 'transportLicenceConfirmed': true, // v195
         'country':       _selectedCountry,
         'countryCode':   _selectedCountryCode,
-        'hourlyRate':    double.tryParse(_hourlyRateController.text.trim()),
+        'hourlyRate':    double.tryParse(_hourlyRateController.text.trim()) ??
+            (professionsList.every(isGoodsProfession) ? 0.0 : null),
         'depositPercent': 30.0,
         'isVerified':    false,
         'isActive':      true,
@@ -663,6 +743,7 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
             controller: _billing,
             showAddress: false,
             showPhone: false,
+            allowPrivate: _allowPrivate,
           ),
           const SizedBox(height: 24),
 
@@ -671,45 +752,11 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
           Text('selectAllProfessions'.tr(),
               style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: kAllProfessionKeys.map((key) {
-              final selected = _selectedProfessionKeys.contains(key);
-              final icon = kProfessionIcons[key] ?? Icons.handyman_outlined;
-              return GestureDetector(
-                onTap: () => _toggleProfession(key),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected ? _kPrimary : Colors.white,
-                    borderRadius: BorderRadius.circular(25),
-                    border: Border.all(
-                      color: selected ? _kPrimary : Colors.grey.shade300,
-                      width: selected ? 2 : 1,
-                    ),
-                    boxShadow: selected
-                        ? [BoxShadow(
-                            color: _kPrimary.withOpacity(0.2),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2))]
-                        : [],
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, size: 15,
-                        color: selected ? Colors.white : Colors.grey.shade600),
-                    const SizedBox(width: 6),
-                    Text(key.tr(),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                          color: selected ? Colors.white : Colors.grey.shade700,
-                        )),
-                  ]),
-                ),
-              );
-            }).toList(),
+          ProfessionPicker(
+            keys: kAllProfessionKeys,
+            selected: _selectedProfessionKeys.toList(),
+            showPrimary: false,
+            onToggle: _toggleProfession,
           ),
           if (_selectedProfessionKeys.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -745,6 +792,18 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
             ),
           ),
           const SizedBox(height: 20),
+          if (needsTransportLicence(_selectedProfessionKeys)) ...[
+            CheckboxListTile(
+              value: _licenceOk,
+              onChanged: (v) => setState(() => _licenceOk = v ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              activeColor: _kPrimary,
+              title: Text('licence_transport_confirm'.tr(),
+                  style: const TextStyle(fontSize: 13, height: 1.35)),
+            ),
+            const SizedBox(height: 8),
+          ],
           LegalConsentCheckbox(
             craftsman: true,
             value: _acceptedTerms,

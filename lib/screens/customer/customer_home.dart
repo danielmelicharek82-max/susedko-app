@@ -46,6 +46,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     super.initState();
     _checkIfCraftsmanMode();
     CustomerHomeScreen.requestedIndex.addListener(_onIndexRequested);
+    // v147-consume: hodnota nastavena pred vytvorenim obrazovky (studeny start z pushu)
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onIndexRequested());
   }
 
   void _onIndexRequested() {

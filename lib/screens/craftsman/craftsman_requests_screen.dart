@@ -1,6 +1,8 @@
 // lib/screens/craftsman/craftsman_requests_screen.dart
 
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:intl/intl.dart';
@@ -14,7 +16,9 @@ const _kAccent  = Color(0xFF60A5FA);
 const _kBg      = Color(0xFFF0F4FF);
 
 class CraftsmanRequestsScreen extends StatefulWidget {
-  const CraftsmanRequestsScreen({super.key});
+  /// true = bez vlastnej hlavičky (vnútri CraftsmanRequestsHub)
+  final bool embedded;
+  const CraftsmanRequestsScreen({super.key, this.embedded = false});
   @override
   State<CraftsmanRequestsScreen> createState() =>
       _CraftsmanRequestsScreenState();
@@ -25,14 +29,64 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
   late TabController _tabController;
   final user = FirebaseAuth.instance.currentUser;
 
+  // v149-order-exists: objednavky remeselnika (na skrytie Prijat/Odmietnut)
+  List<Map<String, dynamic>> _myOrders = [];
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    final uid = user?.uid;
+    if (uid != null) {
+      _ordersSub = FirebaseFirestore.instance
+          .collection('work_orders')
+          .where('craftsmanId', isEqualTo: uid)
+          .snapshots()
+          .listen((s) {
+        if (!mounted) return;
+        setState(() => _myOrders = s.docs.map((d) => d.data()).toList());
+      }, onError: (_) {});
+    }
   }
 
   @override
-  void dispose() { _tabController.dispose(); super.dispose(); }
+  void dispose() {
+    _ordersSub?.cancel();
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  /// Existuje (nezrusena) objednavka vytvorena z tohto dopytu?
+  bool _hasOrder(ServiceRequest r) {
+    for (final o in _myOrders) {
+      if (o['status'] == 'cancelled') continue;
+      if (o['serviceRequestId'] == r.id) return true;
+      final created = o['createdAt'];
+      if (r.rawData['fromBroadcast'] == true &&
+          o['customerId'] == r.customerId &&
+          created is Timestamp &&
+          !created.toDate().isBefore(r.createdAt)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Widget _orderExistsInfo() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Colors.green.withOpacity(0.06),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: Colors.green.withOpacity(0.25))),
+    child: Row(children: [
+      const Icon(Icons.assignment_turned_in_outlined,
+          size: 18, color: Colors.green),
+      const SizedBox(width: 8),
+      Expanded(child: Text('requestOrderExistsCraftsman'.tr(),
+          style: const TextStyle(fontSize: 12, color: Colors.green,
+              fontWeight: FontWeight.w600, height: 1.4))),
+    ]));
 
   Future<void> _respond(
       ServiceRequest request, ServiceRequestStatus status) async {
@@ -194,6 +248,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
   @override
   Widget build(BuildContext context) {
     if (user == null) return const SizedBox();
+    if (widget.embedded) return _embeddedBody();
 
     return Scaffold(
       backgroundColor: _kBg,
@@ -280,6 +335,44 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
       ),
     );
   }
+
+  /// Verzia bez hlavičky: vlastný TabBar (Čakajúce / Vybavené) + zoznam.
+  Widget _embeddedBody() => Column(children: [
+    Container(
+      color: Colors.white,
+      child: TabBar(
+        controller: _tabController,
+        indicatorColor: _kPrimary,
+        indicatorWeight: 3,
+        labelColor: _kPrimary,
+        unselectedLabelColor: Colors.grey.shade500,
+        labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+        tabs: [
+          Tab(text: 'requestsPending'.tr()),
+          Tab(text: 'requestsHandled'.tr()),
+        ])),
+    Expanded(child: StreamBuilder<List<ServiceRequest>>(
+      stream: ServiceRequestService.watchCraftsmanRequests(user!.uid),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+              child: CircularProgressIndicator(color: _kPrimary));
+        }
+        final all = snapshot.data ?? [];
+        final pending = all
+            .where((r) => r.status == ServiceRequestStatus.pending)
+            .toList();
+        final handled = all
+            .where((r) => r.status != ServiceRequestStatus.pending)
+            .toList();
+        return TabBarView(
+          controller: _tabController,
+          children: [
+            _buildList(pending, showActions: true),
+            _buildList(handled, showActions: false),
+          ]);
+      })),
+  ]);
 
   Widget _buildList(List<ServiceRequest> requests,
       {required bool showActions}) {
@@ -479,7 +572,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
 
             const SizedBox(height: 12),
             if (showActions)
-              _buildActions(r)
+              (_hasOrder(r) ? _orderExistsInfo() : _buildActions(r))
             else
               _buildHandledInfo(r),
             const SizedBox(height: 16),
@@ -570,7 +663,9 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
         Expanded(child: Text(
             isAccepted
                 ? 'requestAcceptedInfo'.tr()
-                : 'requestDeclinedInfo'.tr(),
+                : r.status == ServiceRequestStatus.cancelled
+                    ? 'requestCancelledByCustomerInfo'.tr()
+                    : 'requestDeclinedInfo'.tr(),
             style: TextStyle(fontSize: 12,
                 color: Colors.grey.shade600, height: 1.4))),
       ]));
@@ -625,6 +720,9 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
       ServiceRequestStatus.expired =>
         _StatusCfg(Colors.grey, Icons.timer_off_outlined,
             'statusExpired'.tr()),
+      ServiceRequestStatus.cancelled =>
+        _StatusCfg(Colors.grey, Icons.cancel_outlined,
+            'requestStatusCancelled'.tr()),
       _ => _StatusCfg(Colors.grey, Icons.help_outline, '?'),
     };
   }

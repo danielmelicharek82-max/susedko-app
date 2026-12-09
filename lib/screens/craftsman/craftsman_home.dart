@@ -8,8 +8,7 @@ import 'package:easy_localization/easy_localization.dart';
 import '../../services/work_order_service.dart';
 import '../../services/service_request_service.dart';
 import 'craftsman_work_orders_screen.dart';
-import 'craftsman_requests_screen.dart';
-import 'open_requests_screen.dart';
+import 'craftsman_requests_hub.dart';
 import 'craftsman_calendar_screen.dart';
 import 'craftsman_portfolio_screen.dart';
 import 'craftsman_profile_screen.dart';
@@ -17,6 +16,8 @@ import 'service_request_map_screen.dart';
 
 class CraftsmanHome extends StatefulWidget {
   const CraftsmanHome({super.key});
+  // v147-requested-index: push klik / externa navigacia na zalozku
+  static final ValueNotifier<int?> requestedIndex = ValueNotifier<int?>(null);
   @override
   State<CraftsmanHome> createState() => _CraftsmanHomeState();
 }
@@ -35,8 +36,7 @@ class _CraftsmanHomeState extends State<CraftsmanHome> {
 
   final List<Widget> _screens = [
     const CraftsmanWorkOrdersScreen(),
-    const CraftsmanRequestsScreen(),
-    const OpenRequestsScreen(),
+    const CraftsmanRequestsHub(),
     const CraftsmanPortfolioScreen(),
     const CraftsmanCalendarScreen(),
     const CraftsmanProfileScreen(),
@@ -47,6 +47,23 @@ class _CraftsmanHomeState extends State<CraftsmanHome> {
     super.initState();
     _uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     _loadCraftsmanData();
+    CraftsmanHome.requestedIndex.addListener(_onIndexRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onIndexRequested());
+  }
+
+  void _onIndexRequested() {
+    final index = CraftsmanHome.requestedIndex.value;
+    if (index == null || !mounted) return;
+    if (index >= 0 && index < _screens.length) {
+      setState(() => _currentIndex = index);
+    }
+    CraftsmanHome.requestedIndex.value = null; // spotrebovane
+  }
+
+  @override
+  void dispose() {
+    CraftsmanHome.requestedIndex.removeListener(_onIndexRequested);
+    super.dispose();
   }
 
   Future<void> _loadCraftsmanData() async {
@@ -108,7 +125,7 @@ class _CraftsmanHomeState extends State<CraftsmanHome> {
                       borderRadius: BorderRadius.circular(10))),
               onPressed: () {
                 Navigator.pop(context);
-                setState(() => _currentIndex = 5);
+                setState(() => _currentIndex = 4);
               },
               child: Text('map_requests_go_profile'.tr())),
           ],
@@ -164,34 +181,34 @@ class _CraftsmanHomeState extends State<CraftsmanHome> {
             activeIcon: const Icon(Icons.work),
             label: 'craftsmanHome_orders'.tr()),
 
-          // 1 — Direct požiadavky
+          // 1 — Dopyty (priame + otvorené + moje záujmy)
+          //   červený odznak = čakajúce priame, oranžový = otvorené v mojich profesiách
           BottomNavigationBarItem(
-            icon: const Icon(Icons.inbox_outlined),
-            activeIcon: const Icon(Icons.inbox),
-            label: 'craftsmanHome_requests'.tr()),
-
-          // 2 — Broadcast zákazky
-          BottomNavigationBarItem(
-            // ← _streamKey zabezpečí že StreamBuilder sa prebuduje
-            //   s reálnymi profesiami po načítaní z Firestore
             icon: StreamBuilder<int>(
               key: _streamKey,
               stream: _myProfessions.isEmpty
                   ? Stream.value(0)
                   : ServiceRequestService
                       .watchOpenRequestsCount(_myProfessions),
-              builder: (ctx, snap) {
-                final count = snap.data ?? 0;
-                return Stack(children: [
-                  const Icon(Icons.campaign_outlined),
-                  if (count > 0) Positioned(right: 0, top: 0,
-                      child: _badge(count, Colors.orange)),
-                ]);
-              }),
-            activeIcon: const Icon(Icons.campaign),
-            label: 'craftsmanHome_open'.tr()),
+              builder: (ctx, openSnap) => StreamBuilder<int>(
+                stream: uid.isEmpty
+                    ? Stream.value(0)
+                    : ServiceRequestService.watchPendingCount(uid),
+                builder: (ctx2, pendSnap) {
+                  final open = openSnap.data ?? 0;
+                  final pend = pendSnap.data ?? 0;
+                  return Stack(children: [
+                    const Icon(Icons.inbox_outlined),
+                    if (pend > 0) Positioned(left: 0, top: 0,
+                        child: _badge(pend, Colors.red)),
+                    if (open > 0) Positioned(right: 0, top: 0,
+                        child: _badge(open, Colors.orange)),
+                  ]);
+                })),
+            activeIcon: const Icon(Icons.inbox),
+            label: 'craftsmanHome_requests'.tr()),
 
-          // 3 — Portfólio
+          // 2 — Portfólio
           BottomNavigationBarItem(
             icon: const Icon(Icons.photo_library_outlined),
             activeIcon: const Icon(Icons.photo_library),
@@ -212,9 +229,9 @@ class _CraftsmanHomeState extends State<CraftsmanHome> {
       ),
 
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: (_currentIndex == 3 ||
-              _currentIndex == 4 ||
-              _currentIndex == 5)
+      floatingActionButton: (_currentIndex == 2 ||
+              _currentIndex == 3 ||
+              _currentIndex == 4)
           ? null
           : FloatingActionButton.extended(
               onPressed: _openRequestMap,

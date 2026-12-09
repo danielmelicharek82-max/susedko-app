@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../utils/provider_policy.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/service_request.dart';
@@ -12,9 +13,13 @@ import '../../services/service_request_service.dart';
 import '../auth/billing_profile_screen.dart';
 import 'craftsman_calendar_screen.dart';
 import 'package:intl/intl.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
+import 'craftsman_interests_list.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -22,7 +27,9 @@ const _kAccent  = Color(0xFF60A5FA);
 const _kBg      = Color(0xFFF0F4FF);
 
 class OpenRequestsScreen extends StatefulWidget {
-  const OpenRequestsScreen({super.key});
+  /// true = bez vlastnej hlavičky (vnútri CraftsmanRequestsHub)
+  final bool embedded;
+  const OpenRequestsScreen({super.key, this.embedded = false});
   @override
   State<OpenRequestsScreen> createState() => _OpenRequestsScreenState();
 }
@@ -30,6 +37,7 @@ class OpenRequestsScreen extends StatefulWidget {
 class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
   List<String> _myProfessions = [];
   bool _loadingProfessions = true;
+  bool _showMine = false; // false = otvorené dopyty, true = moje záujmy
 
   @override
   void initState() {
@@ -54,6 +62,32 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
           ? skills : [if (profession.isNotEmpty) profession];
       _loadingProfessions = false;
     });
+  }
+
+  /// Prepínač Otvorené | Moje záujmy (pod hlavičkou).
+  PreferredSizeWidget _modeBar() {
+    Widget chip(String label, bool selected, VoidCallback onTap) => Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.white.withOpacity(0.15),
+            borderRadius: BorderRadius.circular(20)),
+          child: Center(child: Text(label, style: TextStyle(
+              fontSize: 13, fontWeight: FontWeight.bold,
+              color: selected ? _kPrimary : Colors.white))))));
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(48),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Row(children: [
+          chip('interestsTabOpen'.tr(), !_showMine,
+              () => setState(() => _showMine = false)),
+          chip('interestsTabMine'.tr(), _showMine,
+              () => setState(() => _showMine = true)),
+        ])));
   }
 
   // v54-profile-gate: ponuku / záujem / obhliadku môže poslať len remeselník s vyplneným profilom.
@@ -631,6 +665,9 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
 
   String _eur(double v, [String sym = '€']) => '${v.toStringAsFixed(2)} $sym';
 
+  bool _isG(ServiceRequest r) =>
+      isGoodsProfession(r.profession) || r.professions.any(isGoodsProfession);
+
   Widget _buildQuoteAction(
       ServiceRequest r, bool sent, String? customerReply) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -696,8 +733,8 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
               if (q != null) ...[
                 const SizedBox(height: 6),
                 Text(
-                  '${'quote_labor_short'.tr()} ${_eur(q.labor, r.currencySymbol)}'
-                  '${q.material > 0 ? ' + ${'quote_material_short'.tr()} ${_eur(q.material, r.currencySymbol)}' : ''}'
+                  '${(_isG(r) ? (r.profession.toString().startsWith('prof_prenajom_') ? 'quote_rent_short' : 'quote_goods_short') : (isRideProfession(r.profession.toString()) ? 'quote_ride_short' : 'quote_labor_short')).tr()} ${_eur(q.labor, r.currencySymbol)}'
+                  '${q.material > 0 ? ' + ${(_isG(r) ? 'quote_postage_short' : (isRideProfession(r.profession.toString()) ? 'quote_ride_extra_short' : 'quote_material_short')).tr()} ${_eur(q.material, r.currencySymbol)}' : ''}'
                   ' = ${_eur(q.craftsmanNet, r.currencySymbol)} ${'quote_without_vat'.tr()}',
                   style: TextStyle(fontSize: 12.5,
                       color: Colors.green.shade800, height: 1.4)),
@@ -736,6 +773,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) return _embeddedBody();
     return Scaffold(
       backgroundColor: _kBg,
       body: NestedScrollView(
@@ -783,9 +821,12 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                   ),
                 ])),
             ),
+            bottom: _modeBar(),
           ),
         ],
-        body: _loadingProfessions
+        body: _showMine
+            ? const CraftsmanInterestsList()
+            : _loadingProfessions
             ? const Center(
                 child: CircularProgressIndicator(color: _kPrimary))
             : _myProfessions.isEmpty
@@ -812,6 +853,26 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       ),
     );
   }
+
+  /// Verzia bez hlavičky (vnútri CraftsmanRequestsHub).
+  Widget _embeddedBody() => _loadingProfessions
+      ? const Center(child: CircularProgressIndicator(color: _kPrimary))
+      : _myProfessions.isEmpty
+          ? _buildNoProfessions()
+          : StreamBuilder<List<ServiceRequest>>(
+              stream: ServiceRequestService.watchOpenRequests(_myProfessions),
+              builder: (ctx, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: _kPrimary));
+                }
+                final requests = snap.data ?? [];
+                if (requests.isEmpty) return _buildEmpty();
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+                  itemCount: requests.length,
+                  itemBuilder: (ctx, i) => _buildCard(requests[i]));
+              });
 
   // ── Prázdne stavy ──────────────────────────────────────────────────────────
   Widget _buildNoProfessions() => SingleChildScrollView(
@@ -967,7 +1028,9 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                     'amount': r.budget!.toStringAsFixed(0),
                   }), r.market)),
             _row(Icons.schedule_outlined, _timeframeLabel(r.timeframe)),
-            if (r.quoteRequired)
+            if (r.rawData['fulfillment'] is String)
+              _row(Icons.local_shipping_outlined, 'ful_${r.rawData['fulfillment']}'.tr()),
+            if (r.quoteRequired && !isGoodsProfession(r.profession))
               _row(r.quoteByInspection
                       ? Icons.home_repair_service_outlined
                       : Icons.attach_file,
@@ -1040,7 +1103,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                     interestCount > 0
                         ? 'openRequests_interested_count'.tr(
                             namedArgs: {'count': interestCount.toString()})
-                        : 'waitingForCraftsmen'.tr(),
+                        : (r.rawData['targetCraftsmanId'] != null ? 'bc_target_for_you' : 'waitingForCraftsmen').tr(), // v176
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -1224,6 +1287,36 @@ class _QuoteSheetState extends State<_QuoteSheet> {
   late final TextEditingController _materialNote;
   late final TextEditingController _duration;
   late final TextEditingController _note;
+  XFile? _pickedPhoto;
+  String? _photoUrl;
+  bool _busy = false;
+  String? _photoErr;
+  double _wvat = 0; // v161: DPH platiteľa (0 = nie je platiteľ)
+
+  /// Dopyt na tovar: cena tovaru + poštovné namiesto práce + materiálu.
+  bool get _goods =>
+      isGoodsProfession(widget.request.profession) ||
+      widget.request.professions.any(isGoodsProfession);
+  // v195f: preprava za pevnú cenu
+  bool get _ride =>
+      isRideProfession(widget.request.profession.toString()) ||
+      widget.request.professions.any(isRideProfession);
+  // v195: prenájom
+  bool get _rent =>
+      widget.request.profession.toString().startsWith('prof_prenajom_') ||
+      widget.request.professions.any((p) => p.startsWith('prof_prenajom_'));
+
+  /// v161: platiteľ DPH – ponuka sa zákazníkovi zobrazí s DPH.
+  Future<void> _loadVat() async {
+    try {
+      final d = await FirebaseFirestore.instance.collection('craftsmen').doc(widget.craftsmanId).get();
+      final m = d.data() ?? {};
+      if (m['vatPayer'] == true && Pricing.commissionModelEnabled) {
+        final v = Pricing.workVatFor(widget.request.market.toString().toUpperCase());
+        if (mounted && v > 0) setState(() => _wvat = v);
+      }
+    } catch (_) {}
+  }
 
   static String _fmt(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
@@ -1231,6 +1324,7 @@ class _QuoteSheetState extends State<_QuoteSheet> {
   @override
   void initState() {
     super.initState();
+    _loadVat();
     final e = widget.existing;
     _labor        = TextEditingController(text: e != null ? _fmt(e.labor) : '');
     _material     = TextEditingController(
@@ -1238,6 +1332,7 @@ class _QuoteSheetState extends State<_QuoteSheet> {
     _materialNote = TextEditingController(text: e?.materialNote ?? '');
     _duration     = TextEditingController(text: e?.duration ?? '');
     _note         = TextEditingController(text: e?.note ?? '');
+    _photoUrl     = e?.photoUrl;
   }
 
   @override
@@ -1260,10 +1355,10 @@ class _QuoteSheetState extends State<_QuoteSheet> {
 
   String? _numValidator(String? v, {bool required = false}) {
     final t = (v ?? '').trim();
-    if (t.isEmpty) return required ? 'quote_error_labor'.tr() : null;
+    if (t.isEmpty) return required ? (_goods ? (_rent ? 'quote_error_rent_price' : 'quote_error_goods_price') : (_ride ? 'quote_error_ride' : 'quote_error_labor')).tr() : null;
     final n = double.tryParse(t.replaceAll(',', '.'));
     if (n == null || n < 0 || n > 1000000) return 'quote_error_number'.tr();
-    if (required && n <= 0) return 'quote_error_labor'.tr();
+    if (required && n <= 0) return (_goods ? (_rent ? 'quote_error_rent_price' : 'quote_error_goods_price') : (_ride ? 'quote_error_ride' : 'quote_error_labor')).tr();
     return null;
   }
 
@@ -1275,11 +1370,88 @@ class _QuoteSheetState extends State<_QuoteSheet> {
         materialNote: _opt(_materialNote),
         duration: _opt(_duration),
         note: _opt(_note),
+        photoUrl: _goods ? _photoUrl : null,
       );
 
-  void _submit() {
+  Future<void> _pickPhoto(ImageSource src) async {
+    try {
+      final f = await ImagePicker().pickImage(
+          source: src, maxWidth: 1000, maxHeight: 1000, imageQuality: 70);
+      if (f != null && mounted) setState(() { _pickedPhoto = f; _photoErr = null; });
+    } catch (e) {
+      if (mounted) setState(() => _photoErr = '$e');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(context, _current());
+    if (_goods && _pickedPhoto != null) {
+      setState(() { _busy = true; _photoErr = null; });
+      try {
+        final uid = FirebaseAuth.instance.currentUser?.uid ?? widget.craftsmanId;
+        final ref = FirebaseStorage.instance.ref(
+            'quote_photos/$uid/${widget.request.id}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        await ref.putFile(File(_pickedPhoto!.path),
+            SettableMetadata(contentType: 'image/jpeg'));
+        _photoUrl = await ref.getDownloadURL();
+      } catch (e) {
+        if (mounted) setState(() { _busy = false; _photoErr = 'quote_photo_failed'.tr(); });
+        return;
+      }
+    }
+    if (mounted) Navigator.pop(context, _current());
+  }
+
+  Widget _photoPicker() {
+    final has = _pickedPhoto != null || (_photoUrl != null && _photoUrl!.isNotEmpty);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('quote_photo_hint'.tr(),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
+        const SizedBox(height: 8),
+        if (has)
+          Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: _pickedPhoto != null
+                  ? Image.file(File(_pickedPhoto!.path), width: 84, height: 84, fit: BoxFit.cover)
+                  : Image.network(_photoUrl!, width: 84, height: 84, fit: BoxFit.cover)),
+            const SizedBox(width: 12),
+            Expanded(child: Wrap(spacing: 8, children: [
+              OutlinedButton(
+                onPressed: _busy ? null : () => _pickPhoto(ImageSource.gallery),
+                child: Text('quote_photo_change'.tr())),
+              TextButton(
+                onPressed: _busy ? null : () => setState(() { _pickedPhoto = null; _photoUrl = null; }),
+                child: Text('quote_photo_remove'.tr(),
+                    style: const TextStyle(color: Colors.red))),
+            ])),
+          ])
+        else
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: _busy ? null : () => _pickPhoto(ImageSource.camera),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text('quote_photo_camera'.tr()))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(
+              onPressed: _busy ? null : () => _pickPhoto(ImageSource.gallery),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text('quote_photo_gallery'.tr()))),
+          ]),
+        if (_busy) ...[const SizedBox(height: 8), const LinearProgressIndicator()],
+        if (_photoErr != null) ...[
+          const SizedBox(height: 6),
+          Text(_photoErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+        ],
+      ]));
   }
 
   InputDecoration _dec(String label) => InputDecoration(
@@ -1322,7 +1494,7 @@ class _QuoteSheetState extends State<_QuoteSheet> {
                 style: const TextStyle(
                     fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            Text('quote_sheet_subtitle'.tr(),
+            Text((_goods ? (_rent ? 'quote_rent_subtitle' : 'quote_goods_subtitle') : 'quote_sheet_subtitle').tr(),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13,
                     color: Colors.grey.shade500, height: 1.5)),
@@ -1333,30 +1505,32 @@ class _QuoteSheetState extends State<_QuoteSheet> {
               keyboardType: numKb,
               onChanged: (_) => setState(() {}),
               validator: (v) => _numValidator(v, required: true),
-              decoration: _dec('quote_labor'.tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_price' : 'quote_goods_price') : (_ride ? 'quote_ride_price' : 'quote_labor')).tr())),
             const SizedBox(height: 12),
             TextFormField(
               controller: _material,
               keyboardType: numKb,
               onChanged: (_) => setState(() {}),
               validator: _numValidator,
-              decoration: _dec('quote_material'.tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_extra' : 'quote_postage') : (_ride ? 'quote_ride_extra' : 'quote_material')).tr())),
             const SizedBox(height: 12),
             TextFormField(
               controller: _materialNote,
               maxLength: 200, maxLines: 2,
-              decoration: _dec('quote_material_note'.tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_extra_note' : 'quote_postage_note') : 'quote_material_note').tr())),
             const SizedBox(height: 4),
             TextFormField(
               controller: _duration,
               maxLength: 100,
-              decoration: _dec('quote_duration'.tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_delivery' : 'quote_goods_delivery') : 'quote_duration').tr())),
             const SizedBox(height: 4),
             TextFormField(
               controller: _note,
               maxLength: 300, maxLines: 3,
               decoration: _dec('quote_note'.tr())),
             const SizedBox(height: 12),
+
+            if (_goods) ...[_photoPicker(), const SizedBox(height: 12)],
 
             // Súhrn: čo bude vidieť zákazník
             Container(
@@ -1373,9 +1547,9 @@ class _QuoteSheetState extends State<_QuoteSheet> {
                 ]),
                 const SizedBox(height: 6),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text('${'quote_customer_sees'.tr()}${Pricing.vatSuffix}',
+                  Text('${'quote_customer_sees'.tr()}${_wvat > 0 ? ' ${'price_incl_vat'.tr()} ${_wvat.toStringAsFixed(0)} %' : Pricing.vatSuffix}',
                       style: TextStyle(color: Colors.grey.shade700)),
-                  Text('${q.customerGross.toStringAsFixed(2)} ${widget.request.currencySymbol}',
+                  Text('${(_wvat > 0 ? Pricing.round2(q.customerNet * (1 + _wvat / 100)) : q.customerGross).toStringAsFixed(2)} ${widget.request.currencySymbol}',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, color: _kPrimary)),
                 ]),

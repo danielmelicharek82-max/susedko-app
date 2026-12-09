@@ -11,9 +11,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'dart:io';
 import '../../models/craftsman.dart';
 import '../../utils/pricing.dart';
+import '../../utils/provider_policy.dart';
 import '../../models/craftsman_extras.dart';
 import '../../widgets/craftsman_extras_view.dart';
 import '../../widgets/craftsman_extras_editor.dart';
+import '../../widgets/profession_picker.dart';
 import '../../services/geo_service.dart';
 import '../auth/craftsman_register_form.dart';
 import '../auth/billing_profile_screen.dart';
@@ -57,6 +59,11 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
   final _hourlyRateController = TextEditingController();
   final Set<String> _selectedProfessions = {};
   CraftsmanExtras _extras = CraftsmanExtras();
+  String _providerType = 'company'; // v195g
+  bool _licenceOk = false; // v195f: oprávnenie na prepravu osôb
+  // v169: predajca len tovaru (všetky vybrané profesie sú tovarové) nemá hodinovú sadzbu.
+  bool get _goodsOnlySelected =>
+      _selectedProfessions.isNotEmpty && _selectedProfessions.every(isGoodsProfession);
 
   @override
   void initState() {
@@ -75,6 +82,12 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     super.dispose();
   }
 
+  // v172: texty s pevným € prepíš na menu trhu remeselníka
+  String _cur(String s) => s.replaceAll('€', _craftsman?.currencySymbol ?? '€');
+  IconData _rateIcon(String sym) => sym == '€' ? Icons.euro_outlined
+      : (sym == '\$' || sym == 'US\$' || sym == 'C\$') ? Icons.attach_money
+      : Icons.payments_outlined;
+
   Future<void> _loadProfile() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) { if (mounted) setState(() => _loading = false); return; }
@@ -92,6 +105,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         _bioController.text        = c.bio ?? '';
         _cityController.text       = c.cityName ?? '';
         _phoneController.text      = (doc.data()?['phone'] ?? '') as String;
+        _licenceOk = doc.data()?['transportLicenceConfirmed'] == true; // v195f
+        _providerType = (doc.data()?['providerType'] ?? 'company').toString(); // v195g
         _hourlyRateController.text = c.hourlyRate?.toStringAsFixed(0) ?? '';
         _selectedProfessions
           ..clear()
@@ -138,7 +153,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     final professions = c.skills.isNotEmpty
         ? c.skills.map((s) => s.tr()).join(', ')
         : c.profession.tr();
-    final rate = c.hourlyRate != null
+    final rate = ((c.hourlyRate ?? 0) > 0 && !(c.skills.isNotEmpty && c.skills.every(isGoodsProfession)))
         ? '\n💶 ${_customerPrice(c.hourlyRate!).toStringAsFixed(0)} ${c.currencySymbol}/hod' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n'
@@ -230,9 +245,24 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
           backgroundColor: Colors.orange));
       return;
     }
+    // v195g: súkromná osoba smie len profesie skupiny B/C (nie Prenájom, Transfery, remeslá…)
+    if (_providerType == 'private' && !privateAllowedAll(_selectedProfessions.toList())) {
+      final notOk = _selectedProfessions.where((k) => !privateAllowed(k)).map((k) => k.tr()).join(', ');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('private_switch_blocked'.tr(namedArgs: {'list': notOk})),
+          backgroundColor: Colors.orange));
+      return;
+    }
+    // v195f: preprava osôb vyžaduje potvrdenie oprávnenia (licencia / koncesia).
+    if (needsTransportLicence(_selectedProfessions) && !_licenceOk) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('licence_transport_required'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
     // Hodinová sadzba je povinná (bez nej remeselník nemôže poslať ponuku ani záujem).
     final _rateCheck = double.tryParse(_hourlyRateController.text.trim());
-    if (_rateCheck == null || _rateCheck <= 0) {
+    if (!_goodsOnlySelected && (_rateCheck == null || _rateCheck <= 0)) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('hourlyRateRequired'.tr()),
           backgroundColor: Colors.orange));
@@ -242,7 +272,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     try {
       final uid      = FirebaseAuth.instance.currentUser!.uid;
       final profList = _selectedProfessions.toList();
-      final baseRate = double.tryParse(_hourlyRateController.text.trim());
+      final baseRate = double.tryParse(_hourlyRateController.text.trim()) ?? (_goodsOnlySelected ? 0.0 : null);
       await FirebaseFirestore.instance.collection('craftsmen').doc(uid).update({
         'name':     _nameController.text.trim(),
         'bio':      _bioController.text.trim(),
@@ -251,8 +281,9 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         'hourlyRate': baseRate,
         'hourlyRateCustomer': baseRate != null
             ? double.parse(_customerPrice(baseRate).toStringAsFixed(2)) : null,
-        'profession': profList.first,
+        'profession': profList.firstWhere((p) => !isGoodsProfession(p), orElse: () => profList.first),
         'skills':     profList,
+        if (needsTransportLicence(profList)) 'transportLicenceConfirmed': true, // v195f
         ..._extras.toMap(),
       });
       await _loadProfile();
@@ -469,7 +500,10 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                                 color: Colors.grey.shade500, fontSize: 13)),
                           ]),
                         ]))),
-                      if (c.hourlyRate != null)
+                      if (c.skills.isNotEmpty && c.skills.every(isGoodsProfession))
+                        Text('cp_sellsGoods'.tr(), style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600, color: _kPrimary))
+                      else if ((c.hourlyRate ?? 0) > 0)
                         Column(crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                           Text('${c.hourlyRate!.toStringAsFixed(0)} ${c.currencySymbol}',
@@ -757,13 +791,13 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
             keyboardType: TextInputType.phone),
         const SizedBox(height: 12),
 
-        TextField(
+        if (!_goodsOnlySelected) TextField(
           controller: _hourlyRateController,
           keyboardType: TextInputType.number,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-            labelText: 'yourHourlyRate'.tr(),
-            prefixIcon: const Icon(Icons.euro_outlined),
+            labelText: _cur('yourHourlyRate'.tr()), // v172
+            prefixIcon: Icon(_rateIcon(_craftsman?.currencySymbol ?? '€')),
             filled: true, fillColor: Colors.white,
             border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -775,7 +809,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                 borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: _kPrimary, width: 2)),
             helperMaxLines: 4,
-            helperText: () {
+            helperText: _cur(() {
               final val = double.tryParse(_hourlyRateController.text.trim());
               if (val == null) return 'hourlyRateHelper'.tr();
               if (Pricing.commissionModelEnabled) {
@@ -788,7 +822,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
               return 'cp_customerSeesRate'.tr(namedArgs: {
                 'rate': _customerPrice(val).toStringAsFixed(0),
               });
-            }())),
+            }()))),
         const SizedBox(height: 12),
 
         TextField(
@@ -814,39 +848,15 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
             style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
         const SizedBox(height: 12),
 
-        Wrap(
-          spacing: 8, runSpacing: 8,
-          children: kAllProfessionKeys.map((prof) {
-            final selected = _selectedProfessions.contains(prof);
-            final icon = kProfessionIcons[prof] ?? Icons.handyman_outlined;
-            return GestureDetector(
-              onTap: () => setState(() {
-                selected ? _selectedProfessions.remove(prof)
-                    : _selectedProfessions.add(prof);
-              }),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: selected ? _kPrimary : Colors.white,
-                  borderRadius: BorderRadius.circular(25),
-                  border: Border.all(
-                      color: selected ? _kPrimary : Colors.grey.shade300,
-                      width: selected ? 2 : 1),
-                  boxShadow: selected ? [BoxShadow(
-                      color: _kPrimary.withOpacity(0.25),
-                      blurRadius: 6, offset: const Offset(0, 2))] : []),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icon, size: 15,
-                      color: selected ? Colors.white : Colors.grey.shade500),
-                  const SizedBox(width: 6),
-                  Text(prof.tr(), style: TextStyle(fontSize: 13,
-                      fontWeight: selected
-                          ? FontWeight.bold : FontWeight.normal,
-                      color: selected ? Colors.white : Colors.grey.shade700)),
-                ])));
-          }).toList()),
+        ProfessionPicker(
+          keys: kAllProfessionKeys,
+          selected: _selectedProfessions.toList(),
+          showPrimary: false,
+          onToggle: (p) => setState(() {
+            _selectedProfessions.contains(p)
+                ? _selectedProfessions.remove(p)
+                : _selectedProfessions.add(p);
+          })),
 
         if (_selectedProfessions.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -864,6 +874,17 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         ],
         const SizedBox(height: 28),
 
+        if (needsTransportLicence(_selectedProfessions)) ...[
+          CheckboxListTile(
+            value: _licenceOk,
+            onChanged: (v) => setState(() => _licenceOk = v ?? false),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            activeColor: _kPrimary,
+            title: Text('licence_transport_confirm'.tr(),
+                style: const TextStyle(fontSize: 13, height: 1.35))),
+          const SizedBox(height: 16),
+        ],
         CraftsmanExtrasEditor(
           initial: _extras,
           professions: _selectedProfessions,

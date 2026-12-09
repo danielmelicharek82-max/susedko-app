@@ -9,6 +9,8 @@ import '../../models/service_request.dart';
 import '../../models/craftsman.dart';
 import '../../models/quote.dart';
 import '../../utils/pricing.dart';
+import '../../widgets/goods_photo.dart';
+import '../../utils/provider_policy.dart'; // v195f
 import '../../services/service_request_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'create_work_order_screen.dart';
@@ -325,6 +327,7 @@ class _RequestInterestedScreenState
       Navigator.push(context, MaterialPageRoute(
           builder: (_) => CreateWorkOrderScreen(
               craftsman: interest.craftsman,
+              serviceRequestId: widget.request.id,
               initialProfession: widget.request.profession)));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -624,7 +627,7 @@ class _RequestInterestedScreenState
       if (!Pricing.commissionModelEnabled) return const SizedBox.shrink();
       bodyKey = 'ord_nb_body_insp';
     } else if (r.quoteRequired) {
-      bodyKey = 'ord_nb_body_quote';
+      bodyKey = _goodsReq ? (_rentReq ? 'ord_nb_body_rental' : 'ord_nb_body_goods') : 'ord_nb_body_quote';
     } else {
       bodyKey = 'ord_nb_body';
     }
@@ -666,6 +669,21 @@ class _RequestInterestedScreenState
     ]));
 
   String _eur(double v) => '${v.toStringAsFixed(2)} ${widget.request.currencySymbol}';
+
+  bool get _goodsReq =>
+      widget.request.profession.toString().startsWith('prof_tovary_') ||
+      widget.request.professions.any((p) => p.startsWith('prof_tovary_')) ||
+      _rentReq;
+
+  // v195f: preprava za pevnú cenu
+  bool get _rideReq =>
+      isRideProfession(widget.request.profession.toString()) ||
+      widget.request.professions.any(isRideProfession);
+
+  // v195: prenájom
+  bool get _rentReq =>
+      widget.request.profession.toString().startsWith('prof_prenajom_') ||
+      widget.request.professions.any((p) => p.startsWith('prof_prenajom_'));
 
   Widget _qRow(String label, double value, {bool bold = false}) => Padding(
     padding: const EdgeInsets.only(bottom: 3),
@@ -777,6 +795,7 @@ class _RequestInterestedScreenState
         child: Text('quote_no_quote'.tr(),
             style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)));
     }
+    final wv = interest.craftsman.commissionVatPercent; // v160: DPH platiteľa
     final low = _lowest;
     final isLowest = low != null && (q.customerGross - low).abs() < 0.005;
     return Container(
@@ -806,21 +825,26 @@ class _RequestInterestedScreenState
                       fontSize: 10.5, fontWeight: FontWeight.bold))),
         ]),
         const SizedBox(height: 8),
-        _qRow('quote_labor_short'.tr(), q.customerLabor),
+        if (q.photoUrl != null && q.photoUrl!.isNotEmpty) ...[
+          GoodsPhoto(url: q.photoUrl!),
+          const SizedBox(height: 8),
+        ],
+        _qRow((_goodsReq ? (_rentReq ? 'quote_rent_short' : 'quote_goods_short') : (_rideReq ? 'quote_ride_short' : 'quote_labor_short')).tr(), q.customerLabor),
         if (q.material > 0)
-          _qRow('quote_material_short'.tr(), q.customerMaterial),
+          _qRow((_goodsReq ? (_rentReq ? 'quote_rent_extra_short' : 'quote_postage_short') : (_rideReq ? 'quote_ride_extra_short' : 'quote_material_short')).tr(), q.customerMaterial),
         if (q.materialNote != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(q.materialNote!,
                 style: TextStyle(fontSize: 11.5,
                     color: Colors.grey.shade600, height: 1.3))),
-        if (Pricing.vatEnabled)
-          _qRow('${'quote_vat'.tr()} ${Pricing.vatPercent.toStringAsFixed(0)} %',
-              q.customerVat),
+        if (wv > 0)
+          _qRow('${'quote_vat'.tr()} ${wv.toStringAsFixed(0)} %', Pricing.round2(q.customerNet * wv / 100))
+        else if (Pricing.vatEnabled)
+          _qRow('${(widget.request.market == 'US' || widget.request.market == 'CA' ? 'quote_salestax' : 'quote_vat').tr()} ${Pricing.vatPercent.toStringAsFixed(0)} %', q.customerVat),
         const Divider(height: 14),
-        _qRow('${'quote_total'.tr()}${Pricing.vatSuffix}',
-            q.customerGross, bold: true),
+        _qRow('${'quote_total'.tr()}${wv > 0 ? ' ${'price_incl_vat'.tr()}' : Pricing.vatSuffix}',
+            wv > 0 ? Pricing.round2(q.customerNet * (1 + wv / 100)) : q.customerGross, bold: true),
         if (q.duration != null) ...[
           const SizedBox(height: 6),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -951,7 +975,7 @@ class _RequestInterestedScreenState
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13)),
                 ])),
-              if (c.displayRate != null) ...[
+              if (c.displayRate != null && c.displayRate! > 0) ...[
                 const SizedBox(height: 4),
                 Container(
                   padding: const EdgeInsets.symmetric(

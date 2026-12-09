@@ -162,6 +162,17 @@ const Map<String, List<String>> kEquipmentByProfession = {
   'prof_krajcir': ['sivaci_stroj', 'zehlicka_parna', 'dielna', 'vyjazd_domov'],
   'prof_veterinar_domace': ['veterinar_ordinacia', 'veterinar_vozidlo', 'vyjazd_domov', 'preprava_zvierat'],
   'prof_ostatne': ['dodavka', 'servisne_auto', 'dielna', 'vlastne_priestory'],
+  // v195h: prenájom + preprava osôb
+  'prof_prenajom_stroje': ['minibager', 'bager', 'nakladac', 'valec', 'vibracna_doska', 'hydraulicke_kladivo', 'miesacka', 'privesny_vozik'],
+  'prof_prenajom_lesenie': ['lesenie', 'dodavka', 'nakladne_auto', 'privesny_vozik'],
+  'prof_prenajom_naradie': ['vrtacie_kladivo', 'bourace_stroje', 'jadrove_vrtanie', 'rezacka_dlazby', 'bruska_betonu', 'miesacka', 'laser_nivelacia', 'dodavka'],
+  'prof_prenajom_plosiny': ['vyska_plosina', 'zeriav', 'vysokozdvizny_vozik', 'nakladne_auto', 'privesny_vozik'],
+  'prof_prenajom_dodavky': ['dodavka', 'nakladne_auto', 'celo_hydraulicke', 'sklapac', 'chladiace_auto'],
+  'prof_prenajom_privesy': ['privesny_vozik', 'kontajner', 'odtahova_plosina'],
+  'prof_prenajom_zahrada': ['kosacka', 'krovinorez', 'motorova_pila', 'stiepkovac', 'frezka_pne', 'vertikutator', 'travnikovy_traktor', 'minitraktor'],
+  'prof_prenajom_cistiace': ['tepovac', 'parny_cistic', 'vysokotlak', 'priem_vysavac', 'ozon', 'odvlhcovac'],
+  'prof_transfer_letisko': ['osobne_auto', 'minivan', 'mikrobus', 'detska_sedacka', 'bezbarierove_vozidlo'],
+  'prof_preprava_osob': ['osobne_auto', 'minivan', 'mikrobus', 'autobus', 'detska_sedacka', 'bezbarierove_vozidlo'],
 };
 
 /// Zjednotenie ponúkaného vybavenia pre vybrané profesie (poradie zachované).

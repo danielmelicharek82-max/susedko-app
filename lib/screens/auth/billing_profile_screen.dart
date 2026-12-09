@@ -6,6 +6,7 @@
 //  • BillingProfileTile — dlaždica pre profilové obrazovky so stavom údajov.
 
 import 'package:flutter/material.dart';
+import '../../utils/markets.dart'; // v180
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -89,12 +90,23 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
   BillingProfile? _previous;
   bool _loading = true;
   bool _saving = false;
+  bool _allowPrivate = false; // v195: config/pricing.privateProvidersEnabled
 
   @override
   void initState() {
     super.initState();
-    _countryNames = countryMap.keys.toList()..sort();
+    _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()); // v180
     _load();
+    FirebaseFirestore.instance
+        .collection('config')
+        .doc('pricing')
+        .get()
+        .then((d) {
+      if (mounted) {
+        setState(() =>
+            _allowPrivate = d.data()?['privateProvidersEnabled'] == true);
+      }
+    }).catchError((_) {});
   }
 
   @override
@@ -261,6 +273,7 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
                     showAddress: true,
                     countryNames: _countryNames,
                     countryMap: countryMap,
+                    allowPrivate: _allowPrivate, // v195
                   ),
                   const SizedBox(height: 12),
                   _saving

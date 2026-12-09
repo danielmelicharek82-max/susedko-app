@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/markets.dart'; // v180
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -38,7 +39,7 @@ class _CustomerRegisterFormState extends State<CustomerRegisterForm> {
   @override
   void initState() {
     super.initState();
-    countryNames = countryMap.keys.toList()..sort();
+    countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()); // v180
   }
 
   @override

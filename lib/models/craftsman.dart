@@ -97,6 +97,9 @@ class Craftsman {
   bool get _commissionVat =>
       Pricing.commissionModelEnabled && vatPayer && Pricing.workVatFor(market) > 0;
 
+  /// v160: sadzba DPH, ktorú platiteľ DPH pripočíta k cene (0 = nie je platiteľ / model vypnutý).
+  double get commissionVatPercent => _commissionVat ? Pricing.workVatFor(market) : 0.0;
+
   /// Má sa pri sadzbe zobraziť „s DPH“?
   bool get showsVatTag =>
       Pricing.commissionModelEnabled ? _commissionVat : Pricing.vatEnabled;

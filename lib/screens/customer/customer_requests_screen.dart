@@ -1,4 +1,6 @@
 // lib/screens/customer/customer_requests_screen.dart
+// v145 — Jeden prehľad dopytov zákazníka: Aktívne | História.
+// Hromadné aj priame dopyty spolu, s prepojením na objednávku, ktorá z dopytu vznikla.
 
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -7,9 +9,14 @@ import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../models/service_request.dart';
 import '../../models/craftsman.dart';
+import '../../models/work_order.dart';
 import '../../services/service_request_service.dart';
+import '../../services/work_order_service.dart';
 import 'create_work_order_screen.dart';
-import 'request_interested_screen.dart';
+import 'customer_craftsmen.dart' show RequestOverviewCard;
+import 'broadcast_request_screen.dart';
+import 'customer_home.dart';
+import 'customer_work_orders_screen.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -23,118 +30,216 @@ class CustomerRequestsScreen extends StatefulWidget {
       _CustomerRequestsScreenState();
 }
 
-class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
+  bool _history = false; // false = Aktívne, true = História
 
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+  // ── Pomocné: stav dopytu a prepojenie na objednávku ───────────────────────
+  String _raw(ServiceRequest r) => (r.rawData['status'] ?? '').toString();
+
+  /// Objednávka, ktorá z dopytu vznikla: väzba cez serviceRequestId (pevná cena)
+  /// alebo rovnaký remeselník + objednávka vytvorená po dopyte (hodinový model).
+  WorkOrder? _orderFor(ServiceRequest r, List<WorkOrder> orders) {
+    WorkOrder? best;
+    for (final o in orders) {
+      if (o.status == WorkOrderStatus.cancelled) continue;
+      final linked = o.serviceRequestId == r.id;
+      final byCraftsman = r.craftsmanId != null &&
+          o.craftsmanId == r.craftsmanId &&
+          !o.createdAt.isBefore(r.createdAt);
+      if (!linked && !byCraftsman) continue;
+      if (best == null || o.createdAt.isAfter(best.createdAt)) best = o;
+    }
+    return best;
   }
 
-  @override
-  void dispose() { _tabController.dispose(); super.dispose(); }
+  bool _isHistory(ServiceRequest r, WorkOrder? order) {
+    final raw = _raw(r);
+    return order != null ||
+        r.isCancelled ||
+        r.status == ServiceRequestStatus.declined ||
+        r.status == ServiceRequestStatus.expired ||
+        raw == 'filled' || raw == 'rejected' || raw == 'completed';
+  }
+
+  PreferredSizeWidget _modeBar(int active, int history) {
+    Widget chip(String label, bool selected, VoidCallback onTap) => Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.white.withOpacity(0.15),
+            borderRadius: BorderRadius.circular(20)),
+          child: Center(child: Text(label,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold,
+                  color: selected ? _kPrimary : Colors.white))))));
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(48),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Row(children: [
+          chip('${'requestsTabActive'.tr()} ($active)', !_history,
+              () => setState(() => _history = false)),
+          chip('${'requestsTabHistory'.tr()} ($history)', _history,
+              () => setState(() => _history = true)),
+        ])));
+  }
 
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
-    return Scaffold(
-      backgroundColor: _kBg,
-      body: NestedScrollView(
-        headerSliverBuilder: (ctx, _) => [
-          SliverAppBar(
-            expandedHeight: 120,
-            pinned: true,
-            automaticallyImplyLeading: false,
-            backgroundColor: _kPrimary,
-            elevation: 0,
-            flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [_kDeep, _kPrimary, Color(0xFF3B82F6)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight)),
-                child: Stack(children: [
-                  Positioned(right: -30, top: -30,
-                    child: Container(width: 150, height: 150,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.05),
-                        shape: BoxShape.circle))),
-                  Positioned(left: -20, bottom: -20,
-                    child: Container(width: 100, height: 100,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.04),
-                        shape: BoxShape.circle))),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 52, 20, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('myRequests'.tr(),
-                          style: const TextStyle(
-                            color: Colors.white, fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: -0.5)),
-                        const SizedBox(height: 2),
-                        Text('requestsSubtitle'.tr(),
-                          style: const TextStyle(
-                            color: Colors.white70, fontSize: 13)),
-                      ])),
-                ])),
-            ),
-            bottom: TabBar(
-              controller: _tabController,
-              indicatorColor: Colors.white,
-              indicatorWeight: 3,
-              labelColor: Colors.white,
-              unselectedLabelColor: Colors.white60,
-              labelStyle: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 13),
-              tabs: [
-                Tab(text: 'directRequests'.tr()),
-                Tab(text: 'broadcastRequests'.tr()),
-              ]),
-          ),
-        ],
-        body: StreamBuilder<List<ServiceRequest>>(
-          stream: ServiceRequestService.watchCustomerRequests(uid),
-          builder: (ctx, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
-              return const Center(
-                  child: CircularProgressIndicator(color: _kPrimary));
-            }
-            final all = snap.data ?? [];
-            final direct = all
-                .where((r) => r.type == ServiceRequestType.direct).toList();
-            final broadcast = all
-                .where((r) => r.type == ServiceRequestType.broadcast).toList();
+    return StreamBuilder<List<ServiceRequest>>(
+      stream: ServiceRequestService.watchCustomerRequests(uid),
+      builder: (ctx, reqSnap) => StreamBuilder<List<WorkOrder>>(
+        stream: WorkOrderService.watchCustomer(uid),
+        builder: (ctx2, ordSnap) {
+          final waiting =
+              reqSnap.connectionState == ConnectionState.waiting;
+          final requests = (reqSnap.data ?? [])
+              .where((r) => !r.hiddenByCustomer)
+              .toList();
+          final orders = ordSnap.data ?? const <WorkOrder>[];
 
-            return TabBarView(controller: _tabController, children: [
-              _buildDirectList(direct),
-              _buildBroadcastList(broadcast),
-            ]);
-          }),
-      ),
+          final active = <_Item>[];
+          final history = <_Item>[];
+          for (final r in requests) {
+            final o = _orderFor(r, orders);
+            final item = _Item(r, o);
+            (_isHistory(r, o) ? history : active).add(item);
+          }
+          final shown = _history ? history : active;
+
+          return Scaffold(
+            backgroundColor: _kBg,
+            body: NestedScrollView(
+              headerSliverBuilder: (c, _) => [
+                SliverAppBar(
+                  expandedHeight: 120,
+                  pinned: true,
+                  automaticallyImplyLeading: false,
+                  backgroundColor: _kPrimary,
+                  elevation: 0,
+                  flexibleSpace: FlexibleSpaceBar(
+                    background: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [_kDeep, _kPrimary, Color(0xFF3B82F6)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight)),
+                      child: Stack(children: [
+                        Positioned(right: -30, top: -30,
+                          child: Container(width: 150, height: 150,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.05),
+                              shape: BoxShape.circle))),
+                        Positioned(left: -20, bottom: -20,
+                          child: Container(width: 100, height: 100,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.04),
+                              shape: BoxShape.circle))),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 52, 20, 0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('myRequests'.tr(),
+                                style: const TextStyle(
+                                  color: Colors.white, fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: -0.5)),
+                              const SizedBox(height: 2),
+                              Text('requestsCustomerSubtitle'.tr(),
+                                style: const TextStyle(
+                                  color: Colors.white70, fontSize: 13)),
+                            ])),
+                      ])),
+                  ),
+                  bottom: _modeBar(active.length, history.length),
+                ),
+              ],
+              body: waiting
+                  ? const Center(
+                      child: CircularProgressIndicator(color: _kPrimary))
+                  : Column(children: [
+                      _newRequestBar(context),
+                      Expanded(child: shown.isEmpty
+                          ? _empty(_history
+                              ? 'requestsHistoryEmpty'.tr()
+                              : 'requestsEmpty'.tr())
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                              itemCount: shown.length,
+                              itemBuilder: (c, i) => _buildItem(shown[i]))),
+                    ]),
+            ),
+          );
+        }),
     );
   }
 
-  // ── DIRECT REQUESTS ────────────────────────────────────────────────────────
-  Widget _buildDirectList(List<ServiceRequest> requests) {
-    if (requests.isEmpty) return _empty('noDirectRequests'.tr());
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-      itemCount: requests.length,
-      itemBuilder: (ctx, i) => _buildDirectCard(requests[i]));
+  Widget _newRequestBar(BuildContext context) => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    child: Row(children: [
+      Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: _kPrimary.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(10)),
+        child: const Icon(Icons.campaign_outlined, size: 18, color: _kPrimary)),
+      const SizedBox(width: 12),
+      Expanded(child: Text('broadcastRequest_title'.tr(),
+          style: const TextStyle(fontWeight: FontWeight.bold,
+              fontSize: 15, color: Color(0xFF1E293B)))),
+      GestureDetector(
+        onTap: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const BroadcastRequestScreen())),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [_kDeep, _kPrimary],
+              begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(12)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.add, color: Colors.white, size: 16),
+            const SizedBox(width: 6),
+            Text('newRequest'.tr(), style: const TextStyle(
+                color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+          ]))),
+    ]));
+
+  Widget _buildItem(_Item it) {
+    // Dopyt, ktorý vznikol z hromadného (aj po výbere remeselníka), má bohatšiu kartu.
+    // v195r: cielený dopyt bez ponuky sa zobrazuje ako priamy dopyt
+    if (_isTargetedWaiting(it.request)) return _buildDirectCard(it.request, it.order);
+    if (it.request.cameFromBroadcast) {
+      return RequestOverviewCard(request: it.request, order: it.order);
+    }
+    return _buildDirectCard(it.request, it.order);
   }
 
-  Widget _buildDirectCard(ServiceRequest r) {
+  // v195r: cielený dopyt (type broadcast, targetCraftsmanId) – ešte bez ponuky od remeselníka
+  bool _isTargeted(ServiceRequest r) =>
+      (r.rawData['targetCraftsmanId'] ?? '').toString().isNotEmpty;
+  String? _targetName(ServiceRequest r) {
+    final n = (r.rawData['targetCraftsmanName'] ?? '').toString();
+    return n.isEmpty ? null : n;
+  }
+  bool _isTargetedWaiting(ServiceRequest r) =>
+      _isTargeted(r) &&
+      r.status == ServiceRequestStatus.open &&
+      r.interestedCraftsmanIds.isEmpty;
+
+  // ── DIRECT REQUESTS ────────────────────────────────────────────────────────
+  Widget _buildDirectCard(ServiceRequest r, WorkOrder? order) {
     final dateStr = DateFormat('d. MMM yyyy').format(r.createdAt);
     final profLabel = r.profession.startsWith('prof_')
         ? r.profession.tr() : r.profession;
+    final inHistory = _isHistory(r, order);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -166,7 +271,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
             const SizedBox(width: 10),
             Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(r.craftsmanName ?? 'craftsman'.tr(),
+              Text(r.craftsmanName ?? _targetName(r) ?? 'craftsman'.tr(),
                   style: const TextStyle(fontWeight: FontWeight.bold,
                       fontSize: 14, color: Color(0xFF1E293B))),
               Row(children: [
@@ -177,7 +282,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
                     color: Colors.grey.shade500, fontSize: 12)),
               ]),
             ])),
-            _statusBadge(r.status),
+            _statusBadge(r),
           ])),
 
         // Body
@@ -235,8 +340,13 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
                 ])),
             ],
 
-            // Accepted
-            if (r.status == ServiceRequestStatus.accepted) ...[
+            // Objednávka z tohto dopytu už existuje
+            if (order != null) ...[
+              const SizedBox(height: 10),
+              _orderBox(),
+            ]
+            // Accepted — zatiaľ bez objednávky
+            else if (r.status == ServiceRequestStatus.accepted) ...[
               const SizedBox(height: 10),
               _alertBox(color: Colors.green,
                   icon: Icons.check_circle_outline,
@@ -248,192 +358,40 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
                 onTap: () => _openWorkOrder(r)),
             ],
 
-            // Declined
-            if (r.status == ServiceRequestStatus.declined) ...[
+            // v195q: čakajúci priamy dopyt – zákazník ho môže upraviť alebo zrušiť
+            if ((r.status == ServiceRequestStatus.pending || _isTargetedWaiting(r)) && order == null && !r.isCancelled) ...[
               const SizedBox(height: 10),
-              _alertBox(color: Colors.red,
-                  icon: Icons.cancel_outlined,
-                  text: 'requestDeclinedInfo'.tr()),
-            ],
-
-            const SizedBox(height: 16),
-          ])),
-      ]));
-  }
-
-  // ── BROADCAST REQUESTS ─────────────────────────────────────────────────────
-  Widget _buildBroadcastList(List<ServiceRequest> requests) {
-    if (requests.isEmpty) return _empty('noBroadcastRequests'.tr());
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-      itemCount: requests.length,
-      itemBuilder: (ctx, i) => _buildBroadcastCard(requests[i]));
-  }
-
-  Widget _buildBroadcastCard(ServiceRequest r) {
-    final dateStr = DateFormat('d. MMM yyyy').format(r.createdAt);
-    final interestedCount = r.interestedCraftsmanIds.length;
-    final isOpen     = r.status == ServiceRequestStatus.open;
-    final isPending  = r.status == ServiceRequestStatus.pending;
-    final isAccepted = r.status == ServiceRequestStatus.accepted;
-    final profLabel  = r.profession.startsWith('prof_')
-        ? r.profession.tr() : r.profession;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: isOpen && interestedCount > 0
-            ? Border.all(color: _kPrimary, width: 1.5)
-            : Border.all(color: _kPrimary.withOpacity(0.08)),
-        boxShadow: [BoxShadow(
-          color: isOpen && interestedCount > 0
-              ? _kPrimary.withOpacity(0.1)
-              : Colors.black.withOpacity(0.05),
-          blurRadius: 16, offset: const Offset(0, 4))]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-
-        // ── Header ✅ FIX: Expanded na kategórii, overflow ellipsis ──────
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [
-              _kDeep.withOpacity(0.06), _kAccent.withOpacity(0.04)],
-              begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20))),
-          child: Row(children: [
-            // Profesia chip — fixná šírka
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: _kPrimary.withOpacity(0.12),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: _kPrimary.withOpacity(0.25))),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.handyman_outlined,
-                    size: 12, color: _kPrimary),
-                const SizedBox(width: 5),
-                Text(profLabel, style: const TextStyle(
-                    color: _kPrimary, fontSize: 12,
-                    fontWeight: FontWeight.bold)),
-              ])),
-            const SizedBox(width: 8),
-            // Kategória — Expanded aby nepretiekla
-            Expanded(child: Text(r.category.tr(),
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 12))),
-            const SizedBox(width: 8),
-            // Status badge — fixný
-            _statusBadge(r.status),
-          ])),
-
-        // Body
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-
-            Row(children: [
-              Icon(Icons.calendar_today_outlined,
-                  size: 12, color: Colors.grey.shade400),
-              const SizedBox(width: 5),
-              Text(dateStr, style: TextStyle(
-                  color: Colors.grey.shade500, fontSize: 12)),
-            ]),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200)),
-              child: Text(r.description,
-                  maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13,
-                      color: Colors.grey.shade700, height: 1.4))),
-            if (r.address != null) ...[
-              const SizedBox(height: 6),
-              _row(Icons.location_on_outlined, r.address!),
-            ],
-
-            // Open — interested count
-            if (isOpen) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: interestedCount > 0
-                      ? _kPrimary.withOpacity(0.06)
-                      : Colors.grey.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: interestedCount > 0
-                          ? _kPrimary.withOpacity(0.2)
-                          : Colors.grey.shade200)),
-                child: Row(children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
+              Row(children: [
+                Expanded(child: GestureDetector(
+                  onTap: () => _editDirect(r),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
-                      color: interestedCount > 0
-                          ? _kPrimary.withOpacity(0.1)
-                          : Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.people_outline,
-                        size: 15,
-                        color: interestedCount > 0
-                            ? _kPrimary : Colors.grey.shade400)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(
-                    interestedCount > 0
-                        ? 'interestedCount'.tr(namedArgs: {
-                            'count': interestedCount.toString(),
-                          })
-                        : 'waitingForInterested'.tr(),
-                    style: TextStyle(fontSize: 13,
-                        color: interestedCount > 0
-                            ? _kPrimary : Colors.grey.shade500,
-                        fontWeight: interestedCount > 0
-                            ? FontWeight.w600 : FontWeight.normal))),
-                ])),
-              if (interestedCount > 0) ...[
-                const SizedBox(height: 10),
-                _gradientBtn(
-                  label: 'showInterested'.tr(namedArgs: {
-                    'count': interestedCount.toString(),
-                  }),
-                  icon: Icons.people_alt_outlined,
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) =>
-                          RequestInterestedScreen(request: r)))),
-              ],
-            ],
-
-            // Pending
-            if (isPending && r.craftsmanName != null) ...[
-              const SizedBox(height: 10),
-              _alertBox(color: Colors.orange,
-                  icon: Icons.hourglass_empty_outlined,
-                  text: 'waitingForCraftsman'.tr(namedArgs: {
-                    'name': r.craftsmanName!,
-                  })),
-            ],
-
-            // Accepted
-            if (isAccepted) ...[
-              const SizedBox(height: 10),
-              _alertBox(color: Colors.green,
-                  icon: Icons.check_circle_outline,
-                  text: 'craftsmanAcceptedBroadcast'.tr(namedArgs: {
-                    'name': r.craftsmanName ?? 'craftsman'.tr(),
-                  })),
-              const SizedBox(height: 10),
-              _gradientBtn(
-                label: 'createOrder'.tr(),
-                icon: Icons.work_outline,
-                onTap: () => _openWorkOrder(r)),
+                      color: _kPrimary.withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _kPrimary.withOpacity(0.2))),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Icon(Icons.edit_outlined, size: 15, color: _kPrimary),
+                      const SizedBox(width: 6),
+                      Text('edit'.tr(), style: const TextStyle(
+                          color: _kPrimary, fontWeight: FontWeight.bold, fontSize: 13)),
+                    ])))),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () => _cancelDirect(r),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.red.withOpacity(0.25))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.delete_outline, size: 15, color: Colors.red),
+                      const SizedBox(width: 6),
+                      Text('requestCancelBtn'.tr(), style: const TextStyle(
+                          color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13)),
+                    ]))),
+              ]),
             ],
 
             // Declined
@@ -444,9 +402,171 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
                   text: 'requestDeclinedInfo'.tr()),
             ],
 
+            // Zrušený
+            if (r.isCancelled) ...[
+              const SizedBox(height: 10),
+              _alertBox(color: Colors.grey,
+                  icon: Icons.cancel_outlined,
+                  text: 'requestStatusCancelled'.tr()),
+            ],
+
+            // História: skryť z prehľadu (remeselníkovi ostáva)
+            if (inHistory) ...[
+              const SizedBox(height: 10),
+              GestureDetector(
+                onTap: () => ServiceRequestService.hideRequestForCustomer(r.id),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300)),
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(Icons.visibility_off_outlined, size: 15,
+                        color: Colors.grey.shade700),
+                    const SizedBox(width: 6),
+                    Text('requestHideBtn'.tr(), style: TextStyle(
+                        color: Colors.grey.shade700,
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                  ]))),
+            ],
+
             const SizedBox(height: 16),
           ])),
       ]));
+  }
+
+  /// „Objednávka vytvorená“ + prepnutie na záložku Objednávky.
+  Widget _orderBox() => GestureDetector(
+    onTap: () {
+      CustomerWorkOrdersScreen.requestedTab.value = 0;
+      CustomerHomeScreen.requestedIndex.value = 2;
+    },
+    child: Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _kPrimary.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _kPrimary.withOpacity(0.25))),
+      child: Row(children: [
+        const Icon(Icons.assignment_turned_in_outlined,
+            size: 16, color: _kPrimary),
+        const SizedBox(width: 10),
+        Expanded(child: Text('requestOrderCreated'.tr(),
+            style: const TextStyle(fontSize: 13, color: _kPrimary,
+                fontWeight: FontWeight.w600))),
+        const Icon(Icons.chevron_right, size: 18, color: _kPrimary),
+      ])));
+
+  // ── v195q: úprava a zrušenie čakajúceho priameho dopytu ─────────────────────
+  Future<void> _editDirect(ServiceRequest r) async {
+    final desc = TextEditingController(text: r.description);
+    final addr = TextEditingController(text: r.address ?? '');
+    final bud = TextEditingController(
+        text: r.budget == null ? '' : (r.budget! % 1 == 0 ? r.budget!.toStringAsFixed(0) : r.budget!.toString()));
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('describeIssue'.tr(), style: const TextStyle(
+                fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 8),
+            TextField(controller: desc, maxLines: 4, maxLength: 600,
+                decoration: const InputDecoration(border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            Text('addressOptional'.tr(), style: const TextStyle(
+                fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 8),
+            TextField(controller: addr,
+                decoration: const InputDecoration(border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            Text('budgetEur'.tr(), style: const TextStyle(
+                fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 8),
+            TextField(controller: bud, keyboardType: TextInputType.number,
+                decoration: const InputDecoration(border: OutlineInputBorder())),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text('requestCancelNo'.tr()))),
+              const SizedBox(width: 12),
+              Expanded(child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text('save'.tr()))),
+            ]),
+          ]))));
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final d = desc.text.trim();
+    final b = bud.text.trim().isEmpty ? null : double.tryParse(bud.text.trim().replaceAll(',', '.'));
+    if (d.isEmpty) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('descRequired'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    if (bud.text.trim().isNotEmpty && b == null) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('requestBudgetError'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    try {
+      await FirebaseFirestore.instance.collection('service_requests').doc(r.id).update({
+        'description': d,
+        'address': addr.text.trim().isEmpty ? null : addr.text.trim(),
+        'budget': b,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      messenger.showSnackBar(SnackBar(
+          content: Text('req_edited'.tr()), backgroundColor: Colors.green));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));
+    }
+  }
+
+  Future<void> _cancelDirect(ServiceRequest r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('requestCancelTitle'.tr()),
+        content: Text('requestCancelDesc'.tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('requestCancelNo'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('requestCancelConfirm'.tr(),
+                  style: const TextStyle(color: Colors.red))),
+        ]));
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      try {
+        await ServiceRequestService.cancelRequest(r.id);
+      } catch (_) {
+        // server dopyt nezrušil (napr. nie je hromadný) – zruší ho vlastník priamo
+        await FirebaseFirestore.instance.collection('service_requests').doc(r.id).update({
+          'status': 'cancelled',
+          'cancelReason': 'customer',
+          'cancelledAt': FieldValue.serverTimestamp(),
+        });
+      }
+      messenger.showSnackBar(SnackBar(
+          content: Text('requestCancelledSnack'.tr()), backgroundColor: Colors.green));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red));
+    }
   }
 
   // ── Open work order ────────────────────────────────────────────────────────
@@ -461,6 +581,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
       Navigator.push(context, MaterialPageRoute(
           builder: (_) => CreateWorkOrderScreen(
               craftsman: craftsman,
+              serviceRequestId: r.id,
               initialProfession: r.profession)));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -479,8 +600,9 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
         child: Icon(Icons.inbox_outlined, size: 48,
             color: _kPrimary.withOpacity(0.4))),
       const SizedBox(height: 16),
-      Text(text, style: const TextStyle(fontWeight: FontWeight.bold,
-          fontSize: 16, color: Color(0xFF1E293B))),
+      Text(text, textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.bold,
+              fontSize: 16, color: Color(0xFF1E293B))),
     ]));
 
   Widget _gradientBtn({
@@ -557,15 +679,28 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
           fontSize: 13, color: Colors.grey.shade600))),
     ]));
 
-  Widget _statusBadge(ServiceRequestStatus status) {
+  Widget _statusBadge(ServiceRequest r) {
+    final filled = _raw(r) == 'filled';
+    if (_isTargetedWaiting(r)) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: Colors.orange.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.orange.withOpacity(0.35))),
+        child: Text('statusPending'.tr(), style: const TextStyle(
+            color: Colors.orange, fontSize: 11, fontWeight: FontWeight.bold)));
+    }
     final cfg = {
-      ServiceRequestStatus.pending:  (Colors.orange, 'statusPending'),
-      ServiceRequestStatus.open:     (_kPrimary,     'requestOpen'),
-      ServiceRequestStatus.accepted: (Colors.green,  'requestAcceptedStatus'),
-      ServiceRequestStatus.declined: (Colors.red,    'requestDeclinedStatus'),
-      ServiceRequestStatus.expired:  (Colors.grey,   'requestExpiredStatus'),
+      ServiceRequestStatus.pending:   (Colors.orange, 'statusPending'),
+      ServiceRequestStatus.open:      (_kPrimary,     'requestOpen'),
+      ServiceRequestStatus.accepted:  (Colors.green,  'requestAcceptedStatus'),
+      ServiceRequestStatus.declined:  (Colors.red,    'requestDeclinedStatus'),
+      ServiceRequestStatus.expired:   (Colors.grey,   'requestExpiredStatus'),
+      ServiceRequestStatus.cancelled: (Colors.grey,   'requestStatusCancelled'),
     };
-    final entry = cfg[status];
+    final (Color, String)? entry =
+        filled ? (Colors.green, 'requestStatusFilled') : cfg[r.status];
     final color = entry?.$1 ?? Colors.grey;
     final label = entry != null ? entry.$2.tr() : '?';
     return Container(
@@ -577,4 +712,10 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen>
       child: Text(label, style: TextStyle(
           color: color, fontSize: 11, fontWeight: FontWeight.bold)));
   }
+}
+
+class _Item {
+  final ServiceRequest request;
+  final WorkOrder? order;
+  _Item(this.request, this.order);
 }

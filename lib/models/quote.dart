@@ -22,6 +22,7 @@ class Quote {
   final String? materialNote;
   final String? duration;  // voľný text: termín nástupu / trvanie
   final String? note;
+  final String? photoUrl;  // fotka tovaru (len pri tovare)
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -33,6 +34,7 @@ class Quote {
     this.materialNote,
     this.duration,
     this.note,
+    this.photoUrl,
     this.createdAt,
     this.updatedAt,
   });
@@ -59,6 +61,7 @@ class Quote {
         'materialNote': materialNote,
         'duration': duration,
         'note': note,
+        'photoUrl': photoUrl,
         'craftsmanNet': craftsmanNet,
       };
 
@@ -72,6 +75,7 @@ class Quote {
       materialNote: d['materialNote'] as String?,
       duration: d['duration'] as String?,
       note: d['note'] as String?,
+      photoUrl: d['photoUrl'] as String?,
       createdAt: ts(d['createdAt']),
       updatedAt: ts(d['updatedAt']),
     );

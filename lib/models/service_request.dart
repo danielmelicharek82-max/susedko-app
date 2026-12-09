@@ -3,7 +3,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/markets.dart';
 
-enum ServiceRequestStatus { pending, accepted, declined, expired, open }
+enum ServiceRequestStatus { pending, accepted, declined, expired, open, cancelled }
 enum ServiceRequestType { direct, broadcast }
 
 class ServiceRequest {
@@ -107,6 +107,19 @@ class ServiceRequest {
             : professions;
 
   bool get isBroadcast => type == ServiceRequestType.broadcast;
+
+  /// Dopyt je zrušený (zákazníkom alebo automaticky po vypršaní).
+  bool get isCancelled => status == ServiceRequestStatus.cancelled;
+
+  /// 'customer' | 'auto_expired' | null
+  String? get cancelReason => rawData['cancelReason']?.toString();
+
+  /// Zákazník si dopyt skryl z prehľadu (nič sa nemaže, remeselník ho vidí ďalej).
+  bool get hiddenByCustomer => rawData['hiddenByCustomer'] == true;
+
+  /// Dopyt vznikol ako hromadný — aj keď sa po výbere remeselníka zmenil na priamy.
+  bool get cameFromBroadcast =>
+      isBroadcast || rawData['fromBroadcast'] == true || interestedCraftsmanIds.isNotEmpty;
 
   /// Symbol meny dopytu (€ / Kč).
   String get currencySymbol => Markets.of(market).symbol;

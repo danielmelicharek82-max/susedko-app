@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../utils/provider_policy.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -97,6 +98,62 @@ class _CreateWorkOrderScreenState
   }
 
   bool get _isQuote => widget.quote != null;
+  /// v132: objednávka tovaru (iné texty, žiadna záloha na materiál)
+  bool get _gw => _selectedProfession.toString().startsWith('prof_tovary_') || _rent;
+  bool get _rent => _selectedProfession.toString().startsWith('prof_prenajom_'); // v195
+  // v195i: obdobie prenájmu a presný termín dopravy aj pri priamej objednávke
+  DateTimeRange? _rentRange;
+  DateTime? _exactAt;
+  bool get _needsExact => const {'prof_transfer_letisko', 'prof_preprava_osob'}.contains(_selectedProfession.toString());
+  String _fmtD(DateTime d) => '${d.day}.${d.month}.${d.year}';
+  String _fmtDT(DateTime d) =>
+      '${_fmtD(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  Future<void> _pickRentRange() async {
+    final now = DateTime.now();
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 730)),
+      initialDateRange: _rentRange);
+    if (r != null) setState(() => _rentRange = r);
+  }
+  Future<void> _pickExact() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _exactAt != null && !_exactAt!.isBefore(today) ? _exactAt! : today.add(const Duration(days: 1)),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)));
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: _exactAt != null ? TimeOfDay.fromDateTime(_exactAt!) : const TimeOfDay(hour: 9, minute: 0));
+    if (t == null) return;
+    setState(() => _exactAt = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+  String _descFinal() {
+    final t = _descController.text.trim();
+    if (_rent && _rentRange != null) {
+      return '🔑 ${'rent_period_line'.tr(namedArgs: {'from': _fmtD(_rentRange!.start), 'to': _fmtD(_rentRange!.end)})}\n$t';
+    }
+    if (_needsExact && _exactAt != null) {
+      return '📅 ${'exact_term_line'.tr(namedArgs: {'when': _fmtDT(_exactAt!)})}\n$t';
+    }
+    return t;
+  }
+  String _gk(String s) => '${_rent ? 'rw' : 'gw'}_$s'; // v195: texty prenájmu
+  /// v195j: zákazník vyberá len z profesií tohto remeselníka
+  List<String> get _offeredProfessions {
+    final mine = <String>{
+      ...widget.craftsman.skills,
+      if (widget.craftsman.profession.toString().isNotEmpty) widget.craftsman.profession.toString(),
+      _selectedProfession,
+    };
+    final l = kProfessionCategories.keys.where(mine.contains).toList();
+    return l.isEmpty ? kProfessionCategories.keys.toList() : l;
+  }
+  bool get _isGoods => isGoodsProfession(_selectedProfession); // v195j: podľa vybranej profesie
 
   /// Záloha na materiál s DPH (zrkadlí server: billing.fixedPricing).
   double _quoteDepositGross(Quote q) {
@@ -166,10 +223,20 @@ class _CreateWorkOrderScreenState
       _selectedDay != null && _rangeEndDay != null && !isSameDay(_selectedDay, _rangeEndDay);
 
   Future<void> _submit() async {
-    if (_selectedDay == null || _selectedSlot == null) {
+    if (!_isGoods && !_needsExact && (_selectedDay == null || _selectedSlot == null)) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('createWorkOrder_select_date_time'.tr()),
           backgroundColor: Colors.orange));
+      return;
+    }
+    if (_rent && _rentRange == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('rent_period_required'.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    if (_needsExact && _exactAt == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('exact_term_required'.tr()), backgroundColor: Colors.orange));
       return;
     }
     if (_descController.text.trim().isEmpty) {
@@ -189,10 +256,17 @@ class _CreateWorkOrderScreenState
 
     setState(() => _submitting = true);
     try {
-      final timeParts = _selectedSlot!.split(':');
-      final scheduledAt = DateTime(
-        _selectedDay!.year, _selectedDay!.month, _selectedDay!.day,
-        int.parse(timeParts[0]), int.parse(timeParts[1]));
+      final DateTime scheduledAt;
+      if (_isGoods) {
+        scheduledAt = DateTime.now(); // tovar: bez termínu
+      } else if (_needsExact) {
+        scheduledAt = _exactAt!; // v195j: presný dátum + čas (doprava)
+      } else {
+        final timeParts = _selectedSlot!.split(':');
+        scheduledAt = DateTime(
+          _selectedDay!.year, _selectedDay!.month, _selectedDay!.day,
+          int.parse(timeParts[0]), int.parse(timeParts[1]));
+      }
 
       // scheduledEndAt sa posiela len pri skutočne viacdňovom rozsahu —
       // pri jednodňovej zákazke (rangeEnd == null alebo rovnaký deň) ostáva
@@ -221,7 +295,7 @@ class _CreateWorkOrderScreenState
         },
         profession:       _selectedProfession,
         category:         _selectedCategory,
-        description:      _descController.text.trim(),
+        description:      _descFinal(),
         address:          _addressController.text.trim().isEmpty
                               ? null : _addressController.text.trim(),
         note:             _noteController.text.trim().isEmpty
@@ -257,7 +331,7 @@ class _CreateWorkOrderScreenState
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(depositOrder != null
                 ? 'order_created_pay_deposit'.tr()
-                : 'createWorkOrder_success'.tr()),
+                : (_gw ? _gk('success') : 'createWorkOrder_success').tr()),
             backgroundColor: Colors.green));
         if (depositOrder != null) {
           final o = depositOrder;
@@ -273,6 +347,9 @@ class _CreateWorkOrderScreenState
       if (msg.contains('QUOTE_CHANGED')) friendly = 'quote_changed_err'.tr();
       else if (msg.contains('QUOTE_NOT_FOUND')) friendly = 'quote_gone_err'.tr();
       else if (msg.contains('REQUEST_CLOSED')) friendly = 'quote_request_closed_err'.tr();
+      else if (msg.contains('SLOT_TAKEN')) friendly = 'slot_taken_err'.tr(); // v195l
+      else if (msg.contains('TRANSPORT_LICENCE_REQUIRED')) friendly = 'transport_licence_err'.tr();
+      else if (msg.contains('PROVIDER_NOT_ALLOWED')) friendly = 'provider_not_allowed_err'.tr();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(friendly ?? '${'error'.tr()}: $e'),
           backgroundColor: Colors.red));
@@ -324,7 +401,7 @@ class _CreateWorkOrderScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('createWorkOrder_title'.tr(),
+                        Text((_gw ? _gk('title') : 'createWorkOrder_title').tr(),
                           style: const TextStyle(
                             color: Colors.white, fontSize: 22,
                             fontWeight: FontWeight.bold,
@@ -457,7 +534,7 @@ class _CreateWorkOrderScreenState
                   child: Icon(Icons.verified_user_outlined,
                       color: Colors.green.shade700, size: 16)),
                 const SizedBox(width: 12),
-                Expanded(child: Text('createOrderInfoBanner'.tr(),
+                Expanded(child: Text((_gw ? _gk('banner') : 'createOrderInfoBanner').tr(),
                     style: TextStyle(fontSize: 12,
                         color: Colors.green.shade800, height: 1.4))),
               ])),
@@ -480,7 +557,7 @@ class _CreateWorkOrderScreenState
                 child: DropdownButton<String>(
                   value: _selectedProfession,
                   isExpanded: true,
-                  items: kProfessionCategories.keys.map((key) =>
+                  items: _offeredProfessions.map((key) =>
                       DropdownMenuItem(
                           value: key,
                           child: Row(children: [
@@ -488,7 +565,7 @@ class _CreateWorkOrderScreenState
                                 Icons.handyman_outlined,
                                 size: 16, color: _kPrimary),
                             const SizedBox(width: 8),
-                            Text(key.tr()),
+                            Expanded(child: Text(key.tr(), overflow: TextOverflow.ellipsis)), // v195k
                           ]))).toList(),
                   onChanged: (v) => setState(() {
                     _selectedProfession = v!;
@@ -530,8 +607,33 @@ class _CreateWorkOrderScreenState
               }).toList()),
             const SizedBox(height: 16),
 
+            // ── Obdobie prenájmu / presný termín (v195i) ───────────────
+            if (_rent) ...[
+              _sectionTitle('rent_period'.tr(), Icons.event_outlined),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _pickRentRange,
+                icon: const Icon(Icons.date_range_outlined),
+                label: Text(_rentRange == null
+                    ? 'rent_period_pick'.tr()
+                    : '${_fmtD(_rentRange!.start)} – ${_fmtD(_rentRange!.end)}')),
+              const SizedBox(height: 16),
+            ],
+            if (_needsExact) ...[
+              _sectionTitle('exact_term'.tr(), Icons.event_available_outlined),
+              const SizedBox(height: 6),
+              Text('exact_term_hint_req'.tr(),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _pickExact,
+                icon: const Icon(Icons.schedule_outlined),
+                label: Text(_exactAt == null ? 'exact_term_pick'.tr() : _fmtDT(_exactAt!))),
+              const SizedBox(height: 16),
+            ],
+
             // ── Description ────────────────────────────────────────────
-            _sectionTitle('createWorkOrder_desc'.tr(),
+            _sectionTitle((_gw ? _gk('desc') : 'createWorkOrder_desc').tr(),
                 Icons.description_outlined),
             const SizedBox(height: 10),
             Container(
@@ -546,7 +648,7 @@ class _CreateWorkOrderScreenState
                 controller: _descController,
                 maxLines: 3, maxLength: 500,
                 decoration: InputDecoration(
-                  hintText: 'createWorkOrder_desc_hint'.tr(),
+                  hintText: (_gw ? _gk('desc_hint') : 'createWorkOrder_desc_hint').tr(),
                   hintStyle: TextStyle(
                       color: Colors.grey.shade400, fontSize: 13),
                   border: InputBorder.none,
@@ -554,7 +656,7 @@ class _CreateWorkOrderScreenState
             const SizedBox(height: 16),
 
             // ── Address ────────────────────────────────────────────────
-            _sectionTitle('createWorkOrder_address'.tr(),
+            _sectionTitle((_gw ? _gk('address') : 'createWorkOrder_address').tr(),
                 Icons.location_on_outlined),
             const SizedBox(height: 10),
             Container(
@@ -647,6 +749,7 @@ class _CreateWorkOrderScreenState
             const SizedBox(height: 20),
             ],
 
+            if (!_isGoods && !_needsExact) ...[
             // ── Calendar ───────────────────────────────────────────────
             _sectionTitle('createWorkOrder_date'.tr(),
                 Icons.calendar_today_outlined),
@@ -759,7 +862,7 @@ class _CreateWorkOrderScreenState
             ],
 
             // ── Time slots ─────────────────────────────────────────────
-            if (_selectedDay != null) ...[
+            if (_selectedDay != null && !_needsExact && !_isGoods) ...[
               _sectionTitle('createWorkOrder_time'.tr(),
                   Icons.access_time_outlined),
               const SizedBox(height: 10),
@@ -821,8 +924,10 @@ class _CreateWorkOrderScreenState
               const SizedBox(height: 16),
             ],
 
+            ],
+
             // ── Note ───────────────────────────────────────────────────
-            _sectionTitle('noteForCraftsman'.tr(), Icons.note_outlined),
+            _sectionTitle((_gw ? _gk('note') : 'noteForCraftsman').tr(), Icons.note_outlined),
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
@@ -835,7 +940,7 @@ class _CreateWorkOrderScreenState
               child: TextField(
                 controller: _noteController, maxLines: 2,
                 decoration: InputDecoration(
-                  hintText: 'noteHintCraftsman'.tr(),
+                  hintText: (_gw ? _gk('note_hint') : 'noteHintCraftsman').tr(),
                   hintStyle: TextStyle(
                       color: Colors.grey.shade400, fontSize: 13),
                   prefixIcon: Icon(Icons.note_outlined,
@@ -886,7 +991,7 @@ class _CreateWorkOrderScreenState
                       _selectedSlot!),
                   if (_isQuote)
                     _summaryRow(Icons.lock_outline_rounded,
-                        'order_fixed_summary'.tr(namedArgs: {
+                        (_gw ? _gk('fixed_summary') : 'order_fixed_summary').tr(namedArgs: {
                           'total': (Pricing.vatEnabled
                                   ? widget.quote!.customerGross
                                   : widget.quote!.customerNet)
@@ -943,7 +1048,7 @@ class _CreateWorkOrderScreenState
                   Text(
                     _submitting
                         ? 'createWorkOrder_submitting'.tr()
-                        : 'createWorkOrder_submit'.tr(),
+                        : (_gw ? _gk('submit') : 'createWorkOrder_submit').tr(),
                     style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.bold, fontSize: 15)),
                 ])));
@@ -955,8 +1060,9 @@ class _CreateWorkOrderScreenState
 
   Widget _fixedPriceCard(Quote q) {
     final vatOn = Pricing.vatEnabled;
-    final deposit = _quoteDepositGross(q);
-    final total = vatOn ? q.customerGross : q.customerNet;
+    final deposit = _gw ? 0.0 : _quoteDepositGross(q);
+    final wv = widget.craftsman.commissionVatPercent; // v160: DPH platiteľa
+    final total = wv > 0 ? Pricing.round2(q.customerNet * (1 + wv / 100)) : (vatOn ? q.customerGross : q.customerNet);
     Widget row(String l, String v, {bool bold = false}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(children: [
@@ -974,11 +1080,13 @@ class _CreateWorkOrderScreenState
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _kPrimary.withOpacity(0.2))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        row('quote_labor_short'.tr(), '${q.customerLabor.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
+        row((_rent ? 'quote_rent_short' : (_selectedProfession.toString().startsWith('prof_tovary_') ? 'quote_goods_short' : (isRideProfession(_selectedProfession.toString()) ? 'quote_ride_short' : 'quote_labor_short'))).tr(), '${q.customerLabor.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
         if (q.customerMaterial > 0)
-          row('quote_material_short'.tr(), '${q.customerMaterial.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
-        if (vatOn)
-          row('quote_vat'.tr(), '${q.customerVat.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
+          row((_rent ? 'quote_rent_extra_short' : (_selectedProfession.toString().startsWith('prof_tovary_') ? 'quote_postage_short' : (isRideProfession(_selectedProfession.toString()) ? 'quote_ride_extra_short' : 'quote_material_short'))).tr(), '${q.customerMaterial.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
+        if (wv > 0)
+          row('${'quote_vat'.tr()} ${wv.toStringAsFixed(0)} %', '${Pricing.round2(q.customerNet * wv / 100).toStringAsFixed(2)} ${widget.craftsman.currencySymbol}')
+        else if (vatOn)
+          row((widget.craftsman.market == 'US' || widget.craftsman.market == 'CA' ? 'quote_salestax' : 'quote_vat').tr(), '${q.customerVat.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}'),
         const Divider(height: 16),
         row('quote_total'.tr(), '${total.toStringAsFixed(2)} ${widget.craftsman.currencySymbol}', bold: true),
         const SizedBox(height: 8),
@@ -989,7 +1097,7 @@ class _CreateWorkOrderScreenState
               })),
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))
         else
-          Text('order_no_deposit_explain'.tr(),
+          Text((_gw ? _gk('pay_explain') : 'order_no_deposit_explain').tr(),
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
         const SizedBox(height: 6),
         Text('order_price_final'.tr(),

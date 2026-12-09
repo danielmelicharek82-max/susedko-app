@@ -122,6 +122,7 @@ class _RequestList extends StatelessWidget {
       case ServiceRequestStatus.accepted: return _kPrimary;
       case ServiceRequestStatus.declined: return Colors.red;
       case ServiceRequestStatus.expired:  return Colors.grey;
+      case ServiceRequestStatus.cancelled: return Colors.blueGrey;
     }
   }
 
@@ -132,6 +133,7 @@ class _RequestList extends StatelessWidget {
       case ServiceRequestStatus.accepted: return 'Prijatá';
       case ServiceRequestStatus.declined: return 'Odmietnutá';
       case ServiceRequestStatus.expired:  return 'Expirovaná';
+      case ServiceRequestStatus.cancelled: return 'Zrušená';
     }
   }
 
@@ -381,9 +383,11 @@ class _RequestList extends StatelessWidget {
                       }
                     },
                     itemBuilder: (_) => [
-                      if (r.status != ServiceRequestStatus.expired)
+                      if (r.status != ServiceRequestStatus.expired &&
+                          r.status != ServiceRequestStatus.cancelled)
                         const PopupMenuItem(value: 'close', child: Text('Uzavrieť')),
-                      if (r.status == ServiceRequestStatus.expired)
+                      if (r.status == ServiceRequestStatus.expired ||
+                          r.status == ServiceRequestStatus.cancelled)
                         const PopupMenuItem(value: 'open', child: Text('Znovu otvoriť')),
                       const PopupMenuItem(value: 'delete',
                           child: Text('Zmazať', style: TextStyle(color: Colors.red))),

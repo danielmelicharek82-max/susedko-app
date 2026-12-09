@@ -8,6 +8,7 @@ import '../models/service_request.dart';
 import '../models/quote.dart';
 import 'package:async/async.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../utils/provider_policy.dart';
 
 class ServiceRequestService {
@@ -21,11 +22,16 @@ class ServiceRequestService {
 
   // ── Broadcast request (všetci v kategórii) ────────────────────────────────
   static Future<void> submitBroadcastRequest(ServiceRequest request,
-      {bool allowPrivate = false}) async {
+      {bool allowPrivate = false, String? fulfillment, String? parentOrderId,
+      String? targetCraftsmanId, String? targetCraftsmanName}) async {
     await _db.collection(_col).add({
       ...request.toMap(),
       'market': request.market, // v45-market: trh zvolený zákazníkom
       'allowPrivate': allowPrivate, // smie odpovedať aj súkromná osoba
+      if (fulfillment != null) 'fulfillment': fulfillment, // tovar: pickup | shipping | both
+      if (parentOrderId != null) 'parentOrderId': parentOrderId, // v159: montaz k objednavke tovaru
+      if (targetCraftsmanId != null) 'targetCraftsmanId': targetCraftsmanId, // v174: cielený dopyt
+      if (targetCraftsmanId != null && targetCraftsmanName != null) 'targetCraftsmanName': targetCraftsmanName,
       'type':   'broadcast',
       'status': 'open',
       'craftsmanId':   null,
@@ -53,6 +59,7 @@ class ServiceRequestService {
     List<Map<String, String>> documentUrls = const [],
     String? estimatedScope,
     bool? allowPrivate,
+    String? fulfillment,
   }) async {
     assert(professions.isNotEmpty && professions.length <= 3,
         'professions must contain between 1 and 3 items');
@@ -75,6 +82,7 @@ class ServiceRequestService {
       'documentUrls': documentUrls,
       'estimatedScope': quoteRequired ? null : estimatedScope,
       if (allowPrivate != null) 'allowPrivate': allowPrivate,
+      'fulfillment': fulfillment,
     });
   }
 
@@ -195,6 +203,7 @@ class ServiceRequestService {
       'craftsmanName': craftsmanName,
       'status':        'pending',
       'type':          'direct',
+      'fromBroadcast': true, // zákazník ho ďalej vidí vo svojich dopytoch
     });
   }
 
@@ -249,6 +258,12 @@ class ServiceRequestService {
   /// a všetky profesie dopytu sú povolené (skupiny B/C).
   static List<QueryDocumentSnapshot<Map<String, dynamic>>> _filterDocs(
       List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, bool priv) {
+    // v174: cielený dopyt vidí len určený predajca
+    final _me = FirebaseAuth.instance.currentUser?.uid;
+    docs = docs.where((d) {
+      final t = d.data()['targetCraftsmanId'];
+      return t == null || t.toString().isEmpty || t == _me;
+    }).toList();
     if (!priv) return docs;
     return docs.where((d) {
       final m = d.data();
@@ -311,6 +326,53 @@ class ServiceRequestService {
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((s) => s.docs.map(ServiceRequest.fromFirestore).toList());
+  }
+
+  // Zákazník — prehľad dopytov: hromadné vrátane tých, z ktorých sa po výbere
+  // remeselníka stal priamy dopyt (inak by zo zoznamu zmizli). Skryté sa nezobrazujú.
+  // Bez orderBy → netreba zložený index; triedime v appke.
+  static Stream<List<ServiceRequest>> watchCustomerOverview(String customerId) {
+    return _db
+        .collection(_col)
+        .where('customerId', isEqualTo: customerId)
+        .snapshots()
+        .map((s) {
+      final list = s.docs
+          .map(ServiceRequest.fromFirestore)
+          .where((r) => r.cameFromBroadcast && !r.hiddenByCustomer)
+          .toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  /// Zrušenie otvoreného dopytu cez server: dopyt dostane stav "cancelled"
+  /// (nezmaže sa) a záujemcovia dostanú upozornenie.
+  static Future<void> cancelRequest(String requestId) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('cancelServiceRequest')
+          .call({'requestId': requestId});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Dopyt sa nepodarilo zrušiť.');
+    }
+  }
+
+  /// Skryje dopyt z prehľadu zákazníka (remeselníkovi ostáva).
+  static Future<void> hideRequestForCustomer(String requestId) async {
+    await _db.collection(_col).doc(requestId).update({'hiddenByCustomer': true});
+  }
+
+  /// Zmena výberu: dopyt „Čaká“ (po výbere remeselníka, bez objednávky) sa vráti
+  /// medzi hromadné (open) aj so záujemcami. Robí to server.
+  static Future<void> reopenRequest(String requestId) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('reopenServiceRequest')
+          .call({'requestId': requestId});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Výber sa nepodarilo zmeniť.');
+    }
   }
 
   // Zákazník — jeho direct požiadavky

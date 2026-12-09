@@ -107,26 +107,38 @@ String? _buildPayload(Map<String, dynamic> data) {
   return screen;
 }
 
+// v147-open-home-tab: push klik otvori zalozku Dopyty v domovskej obrazovke
+void _openHomeTab({required bool craftsman, required int index}) {
+  final nav = navigatorKey.currentState;
+  if (nav == null) return;
+  nav.popUntil((r) => r.isFirst);
+  if (craftsman) {
+    CraftsmanHome.requestedIndex.value = index;
+  } else {
+    CustomerHomeScreen.requestedIndex.value = index;
+  }
+}
+
 // v48-open-request: otvorí zoznam záujemcov dopytu (z push "nový záujem" / pripomienka)
 Future<void> _openCustomerRequest(String requestId) async {
   final nav = navigatorKey.currentState;
   try {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) { nav?.pushNamed('/customer_requests'); return; }
+    if (uid == null) { _openHomeTab(craftsman: false, index: 3); return; }
     final doc = await FirebaseFirestore.instance
         .collection('service_requests').doc(requestId).get();
-    if (!doc.exists) { nav?.pushNamed('/customer_requests'); return; }
+    if (!doc.exists) { _openHomeTab(craftsman: false, index: 3); return; }
     final r = ServiceRequest.fromFirestore(doc);
     // cudzí alebo už uzavretý dopyt → len zoznam dopytov
     if (r.customerId != uid || r.status != ServiceRequestStatus.open) {
-      nav?.pushNamed('/customer_requests');
+      _openHomeTab(craftsman: false, index: 3);
       return;
     }
     nav?.push(MaterialPageRoute(
         builder: (_) => RequestInterestedScreen(request: r)));
   } catch (e) {
     debugPrint('Push: otvorenie dopytu zlyhalo: $e');
-    navigatorKey.currentState?.pushNamed('/customer_requests');
+    _openHomeTab(craftsman: false, index: 3);
   }
 }
 
@@ -150,7 +162,7 @@ void _handleNotificationTap(String? payload) {
     return;
   }
   if (payload.startsWith('service_request:')) {
-    navigatorKey.currentState?.pushNamed('/craftsman_requests');
+    _openHomeTab(craftsman: true, index: 1);
     return;
   }
   if (payload.startsWith('customer_request:')) {
@@ -175,9 +187,9 @@ void _handleNotificationTap(String? payload) {
     case 'craftsman_bookings':
       navigatorKey.currentState?.pushNamed('/craftsman_bookings'); break;
     case 'craftsman_requests':
-      navigatorKey.currentState?.pushNamed('/craftsman_requests'); break;
+      _openHomeTab(craftsman: true, index: 1); break;
     case 'customer_requests':
-      navigatorKey.currentState?.pushNamed('/customer_requests'); break;
+      _openHomeTab(craftsman: false, index: 3); break;
   }
 }
 
@@ -481,7 +493,9 @@ class _HomieAppState extends State<HomieApp> {
       final type = message.data['type'] as String? ?? '';
       String channelId   = 'bookings_channel';
       String channelName = 'Rezervácie';
-      if (type == 'new_request' || type == 'new_interest' || type == 'order_reminder') {
+      if (type == 'new_request' || type == 'new_interest' || type == 'order_reminder' ||
+          type.startsWith('service_request') || type == 'new_service_request' ||
+          type == 'new_broadcast_request' || type == 'customer_reply_to_interest') {
         channelId = 'requests_channel'; channelName = 'Požiadavky';
       } else if (type == 'chat_message') {
         channelId = 'chat_channel'; channelName = 'Správy';

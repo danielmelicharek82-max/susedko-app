@@ -1,0 +1,328 @@
+// lib/widgets/profession_picker.dart
+// Výber profesií: hľadanie + "Najčastejšie" + 18 kategórií (dlaždice). Rodič drží výber a rozhoduje o pravidlách (max počet, tovar výlučne).
+import 'package:flutter/material.dart';
+import 'package:easy_localization/easy_localization.dart';
+
+const String kGoodsKey = 'prof_tovary_vyrobky';
+
+class _Cat {
+  final String id, icon;
+  final int color;
+  final List<String> profs;
+  const _Cat(this.id, this.icon, this.color, this.profs);
+}
+
+const List<_Cat> _kCats = [
+  _Cat('domacnost', '🛠️', 0xFFF59E0B, ['prof_instalater', 'prof_elektrikar', 'prof_kurenar', 'prof_plynar', 'prof_klampiar', 'prof_zvarac', 'prof_oprava_spotrebicov', 'prof_zamocnik', 'prof_maliar', 'prof_murar', 'prof_sadrokarton', 'prof_obkladac', 'prof_podlahar', 'prof_montaz_nabytku', 'prof_stolar', 'prof_hodinovy_manzel', 'prof_oprava_naradia', 'prof_brusic_nozov', 'prof_cykloopravar', 'prof_sklenar', 'prof_rolety_zaluzie', 'prof_brany']),
+  _Cat('stavba', '🏗️', 0xFFEA580C, ['prof_strechar', 'prof_tesar', 'prof_sindliar', 'prof_kominar', 'prof_kachliar', 'prof_fasadar', 'prof_izolater', 'prof_buracie_prace', 'prof_betonar', 'prof_zeleziar', 'prof_oknar', 'prof_montaz_dveri', 'prof_montaz_kuchyn', 'prof_lecenar', 'prof_dlazdic_exterier', 'prof_dlazba_zamkova', 'prof_studniar', 'prof_bagrista', 'prof_asfalter']),
+  _Cat('technika', '❄️', 0xFF0EA5E9, ['prof_klimatizaciar', 'prof_chladiar', 'prof_servis_klimatizacii', 'prof_revizny_technik', 'prof_bleskozvodar', 'prof_alarmy_kamery', 'prof_fotovoltika', 'prof_servis_kotlov', 'prof_servis_okien', 'prof_bazenar', 'prof_servis_bazenov', 'prof_zavlahy', 'prof_tepelne_cerpadla']),
+  _Cat('upratovanie', '🧹', 0xFF8B5CF6, ['prof_upratovanie', 'prof_pomoc_domacnosti', 'prof_tepovanie', 'prof_zehlenie', 'prof_umyvanie_okien', 'prof_deratizacia', 'prof_dezinsekcia']),
+  _Cat('zahrada', '🌳', 0xFF16A34A, ['prof_zahradnik', 'prof_drevorubac', 'prof_arborista', 'prof_plotar', 'prof_traktorista']),
+  _Cat('stahovanie', '🚚', 0xFF64748B, ['prof_stahovacie_sluzby', 'prof_vypratavanie', 'prof_kurier', 'prof_dovoz_materialu', 'prof_odtahova_sluzba']),
+  _Cat('auto', '🚗', 0xFFDC2626, ['prof_automechanik', 'prof_pneuservis', 'prof_autoklampiar', 'prof_autoelektrikar']),
+  _Cat('tovary', '🛍️', 0xFF0D9488, ['prof_tovary_stavebny_material', 'prof_tovary_okna_dvere', 'prof_tovary_podlahy_obklady', 'prof_tovary_nabytok_miera', 'prof_tovary_kovovyroba', 'prof_tovary_naradie_stroje', kGoodsKey]),
+  _Cat('starostlivost', '❤️', 0xFFF43F5E, ['prof_opatrovatelka_seniorov', 'prof_opatrovatelka_deti', 'prof_zdravotny_asistent', 'prof_porodna_asistentka', 'prof_fyzioterapeut', 'prof_maser', 'prof_psycholog', 'prof_logoped', 'prof_ergoterapeut', 'prof_nutricny_terapeut', 'prof_trener']),
+  _Cat('zvierata', '🐾', 0xFF059669, ['prof_starostlivost_zvierata', 'prof_veterinar_hospodarske', 'prof_strihac_oviec', 'prof_podkuvac_koni', 'prof_psi_strihac', 'prof_vycvik_psov', 'prof_veterinar_domace']),
+  _Cat('krasa', '💅', 0xFFD946EF, ['prof_kozmeticka', 'prof_kadernicka', 'prof_barberka', 'prof_nechtarka', 'prof_pedikerka', 'prof_lash_stylistka', 'prof_brow_stylistka', 'prof_skin_expert', 'prof_beauty_konzultantka', 'prof_vizazistka', 'prof_permanentny_makeup', 'prof_piercer', 'prof_spa_terapeutka', 'prof_tater', 'prof_koloristka', 'prof_kozmeticka_maserka', 'prof_laminacia_rias']),
+  _Cat('vzdelavanie', '📚', 0xFF2563EB, ['prof_doucovatel', 'prof_lektor', 'prof_jazykovy_lektor', 'prof_hudobny_ucitel', 'prof_instruktor_plavania', 'prof_instruktorka_tanca', 'prof_instruktor_jazdy']),
+  _Cat('eventy', '🎉', 0xFFFBBF24, ['prof_organizator_podujati', 'prof_fotograf', 'prof_kameraman', 'prof_dj', 'prof_hudobnik', 'prof_barman', 'prof_grilmajster', 'prof_pilot', 'prof_kuchar', 'prof_cukrar', 'prof_pekar', 'prof_catering']),
+  _Cat('remesla', '🏺', 0xFF92400E, ['prof_kovac', 'prof_kosikar', 'prof_hrnciar', 'prof_koziar', 'prof_restaurator', 'prof_calunik', 'prof_lakyrnik', 'prof_krajcir']),
+  _Cat('it', '💻', 0xFF6366F1, ['prof_smart_home', 'prof_servis_pc', 'prof_servis_mobilov', 'prof_programator', 'prof_webdesigner', 'prof_grafik']),
+  _Cat('financie', '💼', 0xFF0F766E, ['prof_uctovnik', 'prof_pravnik', 'prof_notar', 'prof_financny_poradca', 'prof_realitny_makler', 'prof_poistny_poradca', 'prof_prekladatel']),
+  _Cat('projekcia', '📐', 0xFF7C3AED, ['prof_projektant', 'prof_architekt', 'prof_statik', 'prof_geodet', 'prof_stavebny_dozor', 'prof_stavebny_inzinier', 'prof_energeticky_certifikator', 'prof_technik_poziarnej_ochrany', 'prof_znalec']),
+  _Cat('ostatne', '➕', 0xFF64748B, ['prof_ostatne']),
+];
+const List<String> _kTop = ['domacnost', 'stavba', 'upratovanie', 'zahrada', 'stahovanie', 'technika', 'auto', 'tovary'];
+const List<String> _kQuick = ['prof_elektrikar', 'prof_instalater', 'prof_murar', 'prof_maliar', 'prof_upratovanie', 'prof_zahradnik', 'prof_stahovacie_sluzby', 'prof_kurenar', 'prof_oprava_spotrebicov', 'prof_montaz_nabytku'];
+const List<String> _kHidden = ['prof_stahovanie', 'prof_it_technik', 'prof_nail_artist'];
+// slová, podľa ktorých sa profesia hľadá okrem názvu (zmiešané jazyky, bez diakritiky)
+const Map<String, String> _kKw = {
+  'prof_elektrikar': 'zasuvka svetlo istic elektrina rozvadzac kabel prud electric socket wiring licht steckdose',
+  'prof_instalater': 'voda potrubie bojler wc umyvadlo sifon kohutik odpad kvapkajuci plumber pipe tap leak wasser rohr',
+  'prof_kurenar': 'kurenie radiator kotol vykurovanie topeni heating boiler heizung',
+  'prof_plynar': 'plyn plynovy gas',
+  'prof_klampiar': 'odkvap zlab plech oplechovanie gutter',
+  'prof_zvarac': 'zvaranie welding schweissen',
+  'prof_oprava_spotrebicov': 'pracka chladnicka sporak mraznicka umyvacka rura washing machine fridge waschmaschine',
+  'prof_zamocnik': 'zamok kluc dvere lock key schloss',
+  'prof_maliar': 'malovanie natier stena farba paint wall streichen',
+  'prof_murar': 'murovanie omietka stena zed brick plaster mauern',
+  'prof_sadrokarton': 'sadrokarton priecka podhlad drywall',
+  'prof_obkladac': 'kachlicky dlazba obklad kupelna kuchyna tile fliesen',
+  'prof_podlahar': 'podlaha laminat parkety vinyl floor boden',
+  'prof_montaz_nabytku': 'nabytok skrina postel ikea furniture assembly moebel',
+  'prof_stolar': 'okno dvere drevo truhlar wood carpenter tischler',
+  'prof_upratovanie': 'uklid cistenie byt dom cleaning putzen reinigung',
+  'prof_zahradnik': 'zahrada travnik kosenie zivy plot garden lawn garten rasen',
+  'prof_stahovacie_sluzby': 'stahovanie presun moving umzug',
+  'prof_hodinovy_manzel': 'drobne opravy handyman muz pre vsetko',
+  'prof_automechanik': 'auto servis oprava brzdy olej car repair',
+  'prof_strechar': 'strecha krytina roof dach',
+  'prof_klimatizaciar': 'klima klimatizacia air conditioning',
+  'prof_fotovoltika': 'solar panel fotovoltaika solarni',
+  'prof_servis_pc': 'pocitac notebook pc computer virus laptop',
+  'prof_servis_mobilov': 'mobil telefon displej phone smartphone handy',
+  'prof_doucovatel': 'doucovanie matematika skola ucitel tutor nachhilfe',
+  'prof_kadernicka': 'strih vlasy hair friseur',
+  'prof_kozmeticka': 'plet tvar kozmetika face facial',
+  'prof_maser': 'masaz massage',
+  'prof_fotograf': 'foto svadba photo wedding hochzeit',
+  'prof_opatrovatelka_seniorov': 'senior babka dedko starostlivost elderly care pece',
+  'prof_opatrovatelka_deti': 'deti hlidani pestunka babysitter kinder',
+  'prof_umyvanie_okien': 'okna window cleaning fenster',
+  'prof_vypratavanie': 'vypratavanie byt pivnica pozostalost clearance entruempelung',
+  'prof_tepovanie': 'koberec sedacka cistenie carpet sofa teppich',
+  'prof_deratizacia': 'mysi potkany hlodavce mice rats',
+  'prof_dezinsekcia': 'mravce stehlata ploštice osy hmyz ants insects wasp',
+  'prof_kominar': 'komin chimney schornstein',
+  'prof_plotar': 'plot fence zaun',
+  'prof_veterinar_domace': 'pes macka zviera vet dog cat tierarzt',
+  'prof_psi_strihac': 'pes strihanie dog groom hund',
+  'prof_tovary_stavebny_material': 'stavebny material cement tehla betón omietka maltovina sadrokarton izolacia baumaterial building',
+  'prof_tovary_okna_dvere': 'okna dvere okno dvere plastove hlinikove drevene fenster tur window door brana',
+  'prof_tovary_podlahy_obklady': 'podlahy obklady dlazba laminat parkety vinyl koberec plytky boden fliesen flooring tiles',
+  'prof_tovary_nabytok_miera': 'nabytok na mieru kuchyna skrina vstavana nabytek mobel massmobel custom furniture',
+  'prof_tovary_kovovyroba': 'kovovyroba zamocnicke vyrobky zabradlie brana plot ocel nerez schody metal metallbau',
+  'prof_tovary_naradie_stroje': 'naradie stroje naradi stroje werkzeug maschinen vrtacka brusky tools machinery',
+  'prof_tovary_vyrobky': 'tovar vyrobky predaj kupit kupa zbozi goods buy shop produkty jedlo med nabytok domaci produkt waren kaufen',
+};
+
+String _norm(String s) {
+  const from = 'áäąàâãåāćčçďéěëęèêēíîïìľĺłňńñóöőôòõřŕśšťúůüűùûýÿźžż';
+  const to   = 'aaaaaaaacccdeeeeeeeiiiillnnnoooooorrsstuuuuuuyyzzz';
+  final b = StringBuffer();
+  for (final r in s.toLowerCase().runes) {
+    final ch = String.fromCharCode(r);
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString();
+}
+
+class ProfessionPicker extends StatefulWidget {
+  /// Profesie, ktoré sa smú ponúknuť.
+  final List<String> keys;
+  /// Aktuálny výber (prvá = hlavná).
+  final List<String> selected;
+  final void Function(String key) onToggle;
+  final bool showPrimary;
+  /// Ukáže vysvetlenie, keď je vybraný tovar (len pre dopyt).
+  final bool goodsHint;
+  const ProfessionPicker({
+    super.key,
+    required this.keys,
+    required this.selected,
+    required this.onToggle,
+    this.showPrimary = true,
+    this.goodsHint = false,
+  });
+  @override
+  State<ProfessionPicker> createState() => _ProfessionPickerState();
+}
+
+class _ProfessionPickerState extends State<ProfessionPicker> {
+  static const _kPrimary = Color(0xFF2563EB);
+  final _ctrl = TextEditingController();
+  String? _openCat;
+  bool _showAll = false;
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  /// Kategórie len s ponúkanými profesiami; nezaradené profesie idú do "Ostatné".
+  List<_Cat> _cats() {
+    final allowed = widget.keys.where((k) => !_kHidden.contains(k)).toSet();
+    final used = <String>{};
+    final out = <_Cat>[];
+    for (final c in _kCats) {
+      final ps = c.profs.where(allowed.contains).toList();
+      used.addAll(ps);
+      out.add(_Cat(c.id, c.icon, c.color, ps));
+    }
+    final rest = allowed.difference(used);
+    if (rest.isNotEmpty) {
+      final i = out.indexWhere((c) => c.id == 'ostatne');
+      final c = out[i];
+      out[i] = _Cat(c.id, c.icon, c.color, [...c.profs, ...rest]);
+    }
+    final res = out.where((c) => c.profs.isNotEmpty).toList();
+    // poradie: najprv hlavné (_kTop), potom ostatné
+    res.sort((a, b) {
+      final ia = _kTop.indexOf(a.id), ib = _kTop.indexOf(b.id);
+      final ra = ia < 0 ? 999 : ia, rb = ib < 0 ? 999 : ib;
+      if (ra != rb) return ra.compareTo(rb);
+      return _kCats.indexWhere((x) => x.id == a.id).compareTo(_kCats.indexWhere((x) => x.id == b.id));
+    });
+    return res;
+  }
+
+  String _catName(_Cat c) => 'profcat_${c.id}'.tr();
+
+  Widget _chip(String key, {bool tag = false}) {
+    final sel = widget.selected.contains(key);
+    final primary = sel && widget.showPrimary && widget.selected.first == key && widget.selected.length > 1;
+    return GestureDetector(
+      onTap: () => widget.onToggle(key),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: sel ? _kPrimary : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: sel ? _kPrimary : Colors.grey.shade300, width: sel ? 2 : 1)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: Text(key.tr(), style: TextStyle(fontSize: 13,
+              fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+              color: sel ? Colors.white : Colors.grey.shade700))),
+          if (primary) ...[
+            const SizedBox(width: 6),
+            Text('(${'broadcastRequest_profession_primary'.tr()})',
+                style: const TextStyle(fontSize: 10, color: Colors.white70, fontWeight: FontWeight.bold)),
+          ],
+          if (tag) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.close, size: 14, color: Colors.white),
+          ],
+        ])));
+  }
+
+  Widget _label(String text) => Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Text(text.toUpperCase(), style: TextStyle(fontSize: 11.5,
+          fontWeight: FontWeight.w800, letterSpacing: .6, color: Colors.grey.shade600)));
+
+  List<String> _search(String q) {
+    final toks = _norm(q).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    if (toks.isEmpty) return const [];
+    final cats = _cats();
+    final hits = <MapEntry<String, int>>[];
+    for (final c in cats) {
+      for (final k in c.profs) {
+        final hay = _norm('${k.tr()} ${_kKw[k] ?? ''} ${_catName(c)}');
+        if (!toks.every(hay.contains)) continue;
+        final own = _norm(k.tr());
+        final nq = _norm(q).trim();
+        hits.add(MapEntry(k, own.startsWith(nq) ? 0 : (own.contains(nq) ? 1 : 2)));
+      }
+    }
+    hits.sort((a, b) => a.value.compareTo(b.value));
+    return hits.take(12).map((e) => e.key).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cats = _cats();
+    final shown = _showAll ? cats : cats.where((c) => _kTop.contains(c.id)).toList();
+    final more = cats.length > shown.length || _showAll;
+    final q = _ctrl.text.trim();
+    final results = q.isEmpty ? const <String>[] : _search(q);
+    final catByProf = <String, _Cat>{for (final c in cats) for (final p in c.profs) p: c};
+    final matchedCats = q.isEmpty ? <_Cat>[] : cats.where((c) => c.profs.length > 1 && _norm(_catName(c)).contains(_norm(q))).take(2).toList();
+    final goodsSel = widget.selected.any((k) => k.startsWith('prof_tovary_'));
+    _Cat? openCat;
+    for (final c in cats) { if (c.id == _openCat) openCat = c; }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextField(
+        controller: _ctrl,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'pp_search_placeholder'.tr(),
+          hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+          prefixIcon: const Icon(Icons.search, size: 20),
+          suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close, size: 18),
+              onPressed: () => setState(() => _ctrl.clear())),
+          filled: true, fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: Colors.grey.shade300)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: Colors.grey.shade300)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: _kPrimary, width: 2)))),
+      if (q.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        Container(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300)),
+          child: (results.isEmpty && matchedCats.isEmpty)
+              ? Padding(padding: const EdgeInsets.all(12),
+                  child: Text('pp_search_none'.tr(), style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600, height: 1.4)))
+              : Column(children: [
+                  for (final c in matchedCats)
+                    ListTile(dense: true, title: Text('${c.icon} ${_catName(c)}'), trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () => setState(() { _openCat = c.id; _showAll = true; _ctrl.clear(); })),
+                  for (final k in results)
+                    ListTile(dense: true, title: Text(k.tr()),
+                        subtitle: catByProf[k] == null ? null : Text(_catName(catByProf[k]!), style: const TextStyle(fontSize: 11)),
+                        onTap: () { if (!widget.selected.contains(k)) widget.onToggle(k); setState(() => _ctrl.clear()); }),
+                ])),
+      ],
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [for (final k in widget.selected) _chip(k, tag: true)]),
+      _label('pp_quick'.tr()),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final k in _kQuick) if (widget.keys.contains(k)) _chip(k)]),
+      _label('pp_cats'.tr()),
+      LayoutBuilder(builder: (ctx, bc) {
+        final cols = bc.maxWidth >= 560 ? 3 : 2;
+        final w = (bc.maxWidth - 10 * (cols - 1)) / cols;
+        return Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final c in shown)
+            SizedBox(width: w, child: GestureDetector(
+              onTap: () {
+                if (c.profs.length == 1) { setState(() => _openCat = null); widget.onToggle(c.profs.first); }
+                else { setState(() => _openCat = _openCat == c.id ? null : c.id); }
+              },
+              child: Stack(clipBehavior: Clip.none, children: [
+                Container(
+                  width: w,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _openCat == c.id ? _kPrimary.withOpacity(.06) : Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: (_openCat == c.id || (c.profs.length == 1 && widget.selected.contains(c.profs.first))) ? _kPrimary : Colors.grey.shade300, width: 1.5)),
+                  child: Row(children: [
+                    Container(width: 34, height: 34, alignment: Alignment.center,
+                        decoration: BoxDecoration(color: Color(c.color).withOpacity(.13), borderRadius: BorderRadius.circular(10)),
+                        child: Text(c.icon, style: const TextStyle(fontSize: 18))),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(_catName(c), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.25))),
+                  ])),
+                if (c.profs.where(widget.selected.contains).isNotEmpty)
+                  Positioned(top: -6, right: -6, child: Container(
+                    constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: _kPrimary, borderRadius: BorderRadius.circular(10)),
+                    child: Text('${c.profs.where(widget.selected.contains).length}',
+                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)))),
+              ]))),
+        ]);
+      }),
+      if (more)
+        TextButton(
+          onPressed: () => setState(() => _showAll = !_showAll),
+          child: Text(_showAll ? 'pp_less'.tr() : 'pp_all_cats'.tr(namedArgs: {'n': '${cats.length}'}))),
+      if (widget.goodsHint && goodsSel) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200)),
+          child: Text('pp_goods_hint'.tr(), style: TextStyle(fontSize: 12.5, height: 1.4, color: Colors.grey.shade700))),
+      ] else if (openCat != null) ...[
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_catName(openCat), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [for (final k in openCat.profs) _chip(k)]),
+          ])),
+      ],
+    ]);
+  }
+}

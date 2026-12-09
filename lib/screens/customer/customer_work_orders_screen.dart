@@ -6,6 +6,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:intl/intl.dart';
 import '../../models/work_order.dart';
+import 'broadcast_request_screen.dart';
+import '../../widgets/goods_photo.dart';
 import '../../models/weekly_invoice.dart';
 import '../../services/work_order_service.dart';
 import '../../services/weekly_invoice_service.dart';
@@ -344,6 +346,9 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               if (o.contacts != null && o.status != WorkOrderStatus.cancelled)
                 _fixedContactBox(o),
             ],
+            // v151-contact-hourly: kontakt remeselnika aj pri hodinovej zakazke
+            if (!o.isFixed && o.contacts != null && o.status != WorkOrderStatus.cancelled)
+              _fixedContactBox(o),
 
             // ── PEVNÁ CENA: záloha na materiál ────────────────────────
             // Záloha sa platí hneď po prijatí ponuky (stav pending); pri termíne
@@ -407,6 +412,10 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
 
             if (o.isCommission) ..._commissionBlocks(o),
 
+            // v159: tovar na montaz -> ponuka dopytu na montaz
+            if (o.isGoods && o.status != WorkOrderStatus.pending && o.status != WorkOrderStatus.cancelled && _kInstallMap.containsKey(o.profession))
+              _InstallOffer(order: o),
+
             // ── PEVNÁ CENA: zrušenie zákazky ──────────────────────────
             if (o.isFixed && (o.status == WorkOrderStatus.pending ||
                 o.status == WorkOrderStatus.confirmed)) ...[
@@ -423,13 +432,13 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               _alertBox(
                 color: Colors.teal,
                 icon: Icons.task_alt_rounded,
-                title: 'order_done_customer_title'.tr(),
-                text: 'order_done_customer_desc'.tr(namedArgs: {
-                  'balance': (o.balanceGross ?? 0).toStringAsFixed(2)})),
+                title: (o.isGoods ? (o.isRental ? 'rent_done_customer_title' : 'goods_done_customer_title') : 'order_done_customer_title').tr(),
+                text: (o.isGoods ? (o.isRental ? 'rent_done_customer_desc' : 'goods_done_customer_desc') : 'order_done_customer_desc').tr(namedArgs: {
+                  'balance': _dueNow(o).toStringAsFixed(2)})),
               const SizedBox(height: 8),
               _gradientBtn(
-                label: 'order_approve_pay_btn'.tr(namedArgs: {
-                  'balance': (o.balanceGross ?? 0).toStringAsFixed(2)}),
+                label: (o.isGoods ? (o.isRental ? 'rent_approve_btn' : 'goods_approve_btn') : 'order_approve_pay_btn').tr(namedArgs: {
+                  'balance': _dueNow(o).toStringAsFixed(2)}),
                 icon: Icons.check_circle_outline,
                 onTap: () => _approveFixed(o)),
               const SizedBox(height: 8),
@@ -726,6 +735,43 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
         backgroundColor: error ? Colors.red : Colors.green));
   }
 
+  // v185: USA/Kanada - platobné údaje bez IBANu
+  List<Widget> _payToNaRows(WorkOrder o) {
+    final m = o.payToMethod ?? '';
+    final name = o.payToName;
+    final handle = o.payToHandle ?? '';
+    final routing = o.payToRouting ?? '';
+    final account = o.payToAccount ?? '';
+    Widget copyRow(String label, String value) => Row(children: [
+          Expanded(child: SelectableText('$label: $value',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: value));
+              _cmSnack('cm_copied'.tr());
+            }),
+        ]);
+    return [
+      if (name != null && name.isNotEmpty)
+        Text('${'cm_holder'.tr()}: $name',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+      const SizedBox(height: 2),
+      Text('pay_method_$m'.tr(),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      if ((m == 'zelle' || m == 'interac') && handle.isNotEmpty)
+        copyRow('pay_handle_$m'.tr(), handle),
+      if (m == 'ach' && routing.isNotEmpty)
+        copyRow((o.market == 'CA' ? 'pay_routing_ca' : 'pay_routing_us').tr(), routing),
+      if (m == 'ach' && account.isNotEmpty)
+        copyRow('pay_account'.tr(), account),
+      if (m == 'check' || m == 'cash')
+        Text('pay_hint_$m'.tr(),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
+    ];
+  }
+
   Widget _payToBox(WorkOrder o, double amount) {
     final iban = o.payToIban;
     final name = o.payToName;
@@ -741,10 +787,13 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15,
                 color: Color(0xFF1E293B))),
         const SizedBox(height: 8),
-        if (iban == null || iban.isEmpty)
-          Text('cm_iban_missing'.tr(),
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))
-        else ...[
+        if (iban == null || iban.isEmpty) ...[ // v185
+          if (o.payToMethod != null && o.payToMethod!.isNotEmpty)
+            ..._payToNaRows(o)
+          else
+            Text('cm_iban_missing'.tr(),
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
+        ] else ...[
           if (name != null && name.isNotEmpty)
             Text('${'cm_holder'.tr()}: $name',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
@@ -785,7 +834,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
 
     // Doplatok / platba za hodiny
     if (o.status == WorkOrderStatus.paymentDue) {
-      final amount = o.isFixed ? (o.balanceGross ?? 0) : (o.calculatedTotal ?? 0);
+      final amount = o.isFixed ? _dueNow(o) : (o.calculatedTotal ?? 0);
       w.add(const SizedBox(height: 12));
       if (!o.isFixed) {
         w.add(Container(
@@ -1878,7 +1927,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
 
   Widget _fixedCustomerBox(WorkOrder o) {
     final net = o.totalAmount ?? 0;
-    final total = o.totalWithVat ?? net;
+    final total = (o.isCommission && o.workVatPercent > 0) ? (o.workTotalGross ?? net) : (o.totalWithVat ?? net);
     final depStatus = switch (o.depositStatus) {
       'due'  => 'order_deposit_due'.tr(),
       'paid' => 'order_deposit_paid'.tr(),
@@ -1898,15 +1947,22 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               fontWeight: FontWeight.bold, fontSize: 12, color: _kPrimary)),
         ]),
         const SizedBox(height: 8),
-        if ((o.fixedMaterialNet ?? 0) > 0) ...[
-          _priceRow(Icons.handyman_outlined, 'quote_labor_short'.tr(),
-              '${(o.fixedLaborNet ?? 0).toStringAsFixed(2)} €'),
-          _priceRow(Icons.inventory_2_outlined, 'quote_material_short'.tr(),
-              '${(o.fixedMaterialNet ?? 0).toStringAsFixed(2)} €'),
+        if (o.goodsPhotoUrl != null && o.goodsPhotoUrl!.isNotEmpty) ...[
+          GoodsPhoto(url: o.goodsPhotoUrl!),
+          const SizedBox(height: 8),
         ],
+        if ((o.fixedMaterialNet ?? 0) > 0) ...[
+          _priceRow(Icons.handyman_outlined, (o.isGoods ? (o.isRental ? 'quote_rent_short' : 'quote_goods_short') : (o.isRide ? 'quote_ride_short' : 'quote_labor_short')).tr(),
+              '${(o.fixedLaborNet ?? 0).toStringAsFixed(2)} ${o.currencySymbol}'),
+          _priceRow(Icons.inventory_2_outlined, (o.isGoods ? (o.isRental ? 'quote_rent_extra_short' : 'quote_postage_short') : (o.isRide ? 'quote_ride_extra_short' : 'quote_material_short')).tr(),
+              '${(o.fixedMaterialNet ?? 0).toStringAsFixed(2)} ${o.currencySymbol}'),
+        ],
+        if (o.isCommission && o.workVatPercent > 0)
+          _priceRow(Icons.percent_rounded, '${'quote_vat'.tr()} ${o.workVatPercent.toStringAsFixed(0)} %',
+              '${o.workVatAmount.toStringAsFixed(2)} ${o.currencySymbol}'),
         if (o.vatPercent > 0)
-          _priceRow(Icons.percent_rounded, 'quote_vat'.tr(),
-              '${o.vatAmount.toStringAsFixed(2)} €'),
+          _priceRow(Icons.percent_rounded, (o.market == 'US' || o.market == 'CA' ? 'quote_salestax' : 'quote_vat').tr(),
+              '${o.vatAmount.toStringAsFixed(2)} ${o.currencySymbol}'),
         _priceRow(Icons.payments_outlined, 'quote_total'.tr(),
             '${total.toStringAsFixed(2)} ${o.currencySymbol}', bold: true, color: _kPrimary),
         if (depStatus != null)
@@ -1914,6 +1970,10 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               '${o.depositGross.toStringAsFixed(2)} ${o.currencySymbol} — $depStatus'),
       ]));
   }
+
+  /// v160: suma, ktorú má zákazník zaplatiť (pri platiteľovi DPH vrátane DPH).
+  double _dueNow(WorkOrder o) =>
+      (o.isCommission && o.workVatPercent > 0) ? (o.workBalanceGross ?? 0) : (o.balanceGross ?? 0);
 
   Widget _fixedContactBox(WorkOrder o) {
     final c = o.contactOf(false);
@@ -2179,5 +2239,91 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
       child: Text(label, style: TextStyle(
           color: color, fontSize: 10, fontWeight: FontWeight.bold),
           overflow: TextOverflow.ellipsis));
+  }
+}
+
+// v159: ponuka montaze po objednavke tovaru
+const Map<String, List<String>> _kInstallMap = {
+  'prof_tovary_okna_dvere': ['prof_oknar', 'prof_montaz_dveri'],
+  'prof_tovary_podlahy_obklady': ['prof_podlahar', 'prof_obkladac'],
+  'prof_tovary_nabytok_miera': ['prof_montaz_nabytku'],
+  'prof_tovary_kovovyroba': ['prof_zamocnik'],
+};
+
+class _InstallOffer extends StatefulWidget {
+  final WorkOrder order;
+  const _InstallOffer({required this.order});
+  @override
+  State<_InstallOffer> createState() => _InstallOfferState();
+}
+
+class _InstallOfferState extends State<_InstallOffer> {
+  bool? _exists;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final q = await FirebaseFirestore.instance
+          .collection('service_requests')
+          .where('parentOrderId', isEqualTo: widget.order.id)
+          .where('customerId', isEqualTo: uid)
+          .limit(1)
+          .get();
+      if (mounted) setState(() => _exists = q.docs.isNotEmpty);
+    } catch (_) {
+      if (mounted) setState(() => _exists = false);
+    }
+  }
+
+  Future<void> _open() async {
+    final o = widget.order;
+    final profs = _kInstallMap[o.profession] ?? const <String>[];
+    final goods = (o.profession ?? 'prof_tovary_vyrobky').tr();
+    final prefix = 'install_prefill'.tr(namedArgs: {'goods': goods});
+    final done = await Navigator.push<bool>(context, MaterialPageRoute(
+        builder: (_) => BroadcastRequestScreen(
+              initialProfessions: profs,
+              initialDescription: prefix + ' ',
+              initialAddress: o.address,
+              parentOrderId: o.id,
+            )));
+    if (done == true) _check();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_exists == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: const Color(0xFFF0FDFA),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF99F6E4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.handyman_outlined, size: 18, color: Color(0xFF0D9488)),
+          const SizedBox(width: 8),
+          Expanded(child: Text('install_offer_title'.tr(),
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+        ]),
+        const SizedBox(height: 6),
+        Text(_exists! ? 'install_offer_sent'.tr() : 'install_offer_desc'.tr(),
+            style: TextStyle(fontSize: 12.5, height: 1.4, color: Colors.grey.shade700)),
+        if (!_exists!) ...[
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _open,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text('install_offer_btn'.tr()))),
+        ],
+      ]),
+    );
   }
 }

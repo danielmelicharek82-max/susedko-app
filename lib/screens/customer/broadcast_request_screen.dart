@@ -17,6 +17,8 @@ import '../../services/service_request_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'service_request_screen.dart'; // kProfessionCategories
 import '../../utils/provider_policy.dart';
+import '../../utils/request_modes.dart'; // v195d
+import '../../widgets/profession_picker.dart';
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -28,9 +30,20 @@ const _kGeoApiKey = 'AIzaSyBXuhp1jKR6dbxhAvOo7_WkX3wSZTAyyNE';
 // Max počet profesií na jeden broadcast dopyt.
 const int kMaxBroadcastProfessions = 3;
 
+// Kategórie práce pre profesiu; profesie bez vlastného zoznamu majú len "Iné".
+List<String> _catsFor(String p) => kProfessionCategories[p] ?? const ['Iné'];
+
 class BroadcastRequestScreen extends StatefulWidget {
   final ServiceRequest? existingRequest;
-  const BroadcastRequestScreen({super.key, this.existingRequest});
+  final List<String>? initialProfessions;
+  final String? initialDescription;
+  final String? initialAddress;
+  final String? parentOrderId;
+  // v174: cielený dopyt jednému predajcovi
+  final String? targetCraftsmanId;
+  final String? targetCraftsmanName;
+  final String? targetMarket;
+  const BroadcastRequestScreen({super.key, this.existingRequest, this.initialProfessions, this.initialDescription, this.initialAddress, this.parentOrderId, this.targetCraftsmanId, this.targetCraftsmanName, this.targetMarket});
   bool get isEditing => existingRequest != null;
 
   @override
@@ -55,10 +68,13 @@ class _BroadcastRequestScreenState
   // zapnutom config/pricing.privateProvidersEnabled.
   bool _allowPrivate = false;
   bool _privEnabled = false;
+  // Tovar: 'pickup' (osobný odber) | 'shipping' (pošta/kuriér) | 'both'.
+  String _fulfillment = 'both';
   DateTime? _quoteDeadline;
   // Podklad pre ponuku: 'documents' (priložené podklady) alebo 'inspection'.
   String _quoteBasis = 'documents';
   String? _estimatedScope;
+  bool _professionChosen = true; // v184: false = zákazník ešte nič nevybral
   final List<PlatformFile>        _newDocs      = [];
   final List<Map<String, String>> _existingDocs = [];
   double _inspectionFee = InspectionService.defaultFee;
@@ -120,6 +136,8 @@ class _BroadcastRequestScreenState
         final rd = await FirebaseFirestore.instance
             .collection('service_requests').doc(r.id).get();
         cur = rd.data()?['allowPrivate'] == true;
+        final f = rd.data()?['fulfillment'];
+        if (f is String && const ['pickup', 'shipping', 'both'].contains(f)) _fulfillment = f;
       }
       if (mounted) setState(() { _privEnabled = on; _allowPrivate = cur; });
     } catch (_) {}
@@ -137,7 +155,7 @@ class _BroadcastRequestScreenState
       final d = await FirebaseFirestore.instance
           .collection('customers').doc(uid).get();
       final c = (d.data()?['market'] ?? '').toString().toUpperCase();
-      if (mounted && Markets.all.containsKey(c) && widget.existingRequest == null) {
+      if (mounted && Markets.all.containsKey(c) && widget.existingRequest == null && widget.targetCraftsmanId == null) {
         setState(() => _market = c);
         _loadFee();
       }
@@ -152,34 +170,121 @@ class _BroadcastRequestScreenState
   bool _uploadingImages = false;
 
   String get _primaryProfession => _selectedProfessions.first;
+  bool get _isGoods => _professionChosen && _selectedProfessions.any(isGoodsProfession); // v184
+  // v195d: povolené spôsoby zadania podľa profesie (lib/utils/request_modes.dart)
+  Set<String> get _modes => requestModes(_selectedProfessions);
+  bool get _canDocs => _modes.contains('d');
+  bool get _canInsp => _modes.contains('i');
+  bool get _canHourly => _modes.contains('h');
+  bool get _canQuote => _modes.any((x) => x != 'h');
+  bool get _showPayChoice => !_isGoods && _professionChosen && _canHourly && _canQuote;
+  bool get _showBasis => !_isGoods && _canDocs && _canInsp;
+  void _applyModes() {
+    if (_isGoods || !_professionChosen) return;
+    if (!_canHourly) { _quoteRequired = true; _estimatedScope = null; }
+    else if (!_canQuote) { _quoteRequired = false; }
+    if (_quoteRequired) {
+      if (_canDocs && !_canInsp) _quoteBasis = 'documents';
+      else if (_canInsp && !_canDocs) _quoteBasis = 'inspection';
+      else if (!_canDocs && !_canInsp) _quoteBasis = 'documents';
+    }
+  }
+  // v195: prenájom (dopyt na cenovú ponuku + obdobie prenájmu od – do)
+  bool get _isRental => _selectedProfessions.any((p) => p.startsWith('prof_prenajom_'));
+  // v195e: presný termín (dátum + čas) pri doprave
+  static const Set<String> _kExactProfs = {
+    'prof_kurier', 'prof_dovoz_materialu', 'prof_odtahova_sluzba', 'prof_stahovacie_sluzby',
+    'prof_vypratavanie', 'prof_transfer_letisko', 'prof_preprava_osob',
+  };
+  static const Set<String> _kExactRequired = {'prof_transfer_letisko', 'prof_preprava_osob'};
+  DateTime? _exactAt;
+  bool get _needsExact => _professionChosen && _selectedProfessions.any(_kExactProfs.contains);
+  bool get _exactRequired => _professionChosen && _selectedProfessions.any(_kExactRequired.contains);
+  String _fmtDT(DateTime d) =>
+      '${d.day}.${d.month}.${d.year} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  Future<void> _pickExact() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _exactAt != null && !_exactAt!.isBefore(today) ? _exactAt! : today.add(const Duration(days: 1)),
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)));
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: _exactAt != null ? TimeOfDay.fromDateTime(_exactAt!) : const TimeOfDay(hour: 9, minute: 0));
+    if (t == null) return;
+    setState(() => _exactAt = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+  static const String _kExactMark = '📅 ';
+  String _descFinal() {
+    var t = _descWithRent();
+    if (!_needsExact) return t;
+    final lines = t.split('\n')..removeWhere((l) => l.startsWith(_kExactMark));
+    t = lines.join('\n');
+    if (_exactAt == null) return t;
+    return '$_kExactMark${'exact_term_line'.tr(namedArgs: {'when': _fmtDT(_exactAt!)})}\n$t';
+  }
+  DateTimeRange? _rentRange;
+  static const String _kRentMark = '🔑 ';
+  String _descWithRent() {
+    var t = _descController.text.trim();
+    if (!_isRental) return t;
+    // zmaž starý riadok s obdobím (pri úprave dopytu), potom pridaj aktuálny
+    final lines = t.split('\n');
+    if (lines.isNotEmpty && lines.first.startsWith(_kRentMark)) lines.removeAt(0);
+    t = lines.join('\n').trim();
+    if (_rentRange == null) return t;
+    final line = 'rent_period_line'.tr(namedArgs: {'from': _fmtD(_rentRange!.start), 'to': _fmtD(_rentRange!.end)});
+    return '$_kRentMark$line\n$t';
+  }
+  String _fmtD(DateTime d) => '${d.day}.${d.month}.${d.year}';
+  Future<void> _pickRentRange() async {
+    final now = DateTime.now();
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 730)),
+      initialDateRange: _rentRange);
+    if (r != null) setState(() => _rentRange = r);
+  }
 
   @override
   void initState() {
     super.initState();
     _market = _deviceMarket();
+    if (widget.targetMarket != null && Markets.all.containsKey(widget.targetMarket!.toUpperCase())) {
+      _market = widget.targetMarket!.toUpperCase(); // v174
+    }
     final r = widget.existingRequest;
     if (r != null && r.market != null && Markets.all.containsKey(r.market!.toUpperCase())) {
       _market = r.market!.toUpperCase();
     }
     _loadFee();
     _loadCustomerMarket();
+    // v173b: dopyt na tovar = vždy cenová ponuka
+    if (widget.existingRequest == null &&
+        (widget.initialProfessions ?? const <String>[]).contains(kGoodsProfession)) {
+      _quoteRequired = true; _quoteBasis = 'documents';
+    }
     _loadPrivateFlag();
     if (r != null) {
       final existing = r.professions.isNotEmpty
           ? r.professions
           : [r.profession];
       _selectedProfessions = existing
-          .where((p) => kProfessionCategories.containsKey(p))
+          .where((p) => kProfessionCategories.containsKey(p) || kAllProfessionKeys.contains(p))
           .take(kMaxBroadcastProfessions)
           .toList();
       if (_selectedProfessions.isEmpty) {
         _selectedProfessions = [kProfessionCategories.keys.first];
       }
       _selectedCategory =
-          kProfessionCategories[_primaryProfession]!
+          _catsFor(_primaryProfession)
                   .contains(r.category)
               ? r.category
-              : kProfessionCategories[_primaryProfession]!.first;
+              : _catsFor(_primaryProfession).first;
       _selectedTimeframe      = r.timeframe;
       _quoteRequired          = r.quoteRequired;
       _quoteDeadline          = r.quoteDeadline;
@@ -191,9 +296,10 @@ class _BroadcastRequestScreenState
       _addressController.text = r.address ?? '';
       _existingUrls.addAll(r.photoUrls);
     } else {
+      _professionChosen = (widget.initialProfessions ?? const <String>[]).isNotEmpty; // v184
       _selectedProfessions = [kProfessionCategories.keys.first];
       _selectedCategory =
-          kProfessionCategories[_primaryProfession]!.first;
+          _catsFor(_primaryProfession).first;
     }
   }
 
@@ -271,6 +377,13 @@ class _BroadcastRequestScreenState
 
   void _toggleProfession(String p) {
     setState(() {
+      if (!_professionChosen) { // v184: prvý výber nahradí nevybraný stav
+        _professionChosen = true;
+        _selectedProfessions..clear()..add(p);
+        _selectedCategory = _catsFor(p).first;
+        if (isGoodsProfession(p)) { _quoteRequired = true; _quoteBasis = 'documents'; }
+        return;
+      }
       if (_selectedProfessions.contains(p)) {
         // Nedovoľ odznačiť poslednú zostávajúcu profesiu.
         if (_selectedProfessions.length == 1) return;
@@ -278,9 +391,18 @@ class _BroadcastRequestScreenState
         _selectedProfessions.remove(p);
         if (wasPrimary) {
           // Primárna profesia sa zmenila → kategória musí byť platná pre novú.
-          _selectedCategory = kProfessionCategories[_primaryProfession]!.first;
+          _selectedCategory = _catsFor(_primaryProfession).first;
         }
       } else {
+        // Tovar je samostatná profesia: nemieša sa so službami (cenová ponuka, bez hodín).
+        if (isGoodsProfession(p) || _selectedProfessions.any(isGoodsProfession)) {
+          _selectedProfessions.clear();
+          _selectedProfessions.add(p);
+          WidgetsBinding.instance.addPostFrameCallback((_) => _snack('pp_goods_replaced'.tr(), color: Colors.blueGrey));
+          _selectedCategory = _catsFor(p).first;
+          if (isGoodsProfession(p)) { _quoteRequired = true; _quoteBasis = 'documents'; }
+          return;
+        }
         if (_selectedProfessions.length >= kMaxBroadcastProfessions) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text('broadcastRequest_profession_max'.tr(
@@ -347,11 +469,17 @@ class _BroadcastRequestScreenState
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    // v184: nič nevybraté -> nepustiť; tovar -> vždy cenová ponuka
+    if (!_professionChosen) { _snack('bc_choose_profession'.tr()); return; }
+    if (_isGoods) { _quoteRequired = true; _quoteBasis = 'documents'; _estimatedScope = null; }
+    _applyModes(); // v195d
+    if (_isRental && _rentRange == null && !widget.isEditing) { _snack('rent_period_required'.tr()); return; } // v195
+    if (_exactRequired && _exactAt == null && !widget.isEditing) { _snack('exact_term_required'.tr()); return; } // v195e
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
     // Cenová ponuka: buď podklady (aspoň 1 súbor/fotka), alebo obhliadka.
-    if (_quoteRequired && _quoteBasis == 'documents' &&
+    if (_quoteRequired && !_isGoods && _canDocs && _quoteBasis == 'documents' &&
         _totalPhotos + _newDocs.length + _existingDocs.length == 0) {
       _snack('inspection_docs_required'.tr());
       return;
@@ -396,7 +524,7 @@ class _BroadcastRequestScreenState
           requestId:   widget.existingRequest!.id,
           professions: _selectedProfessions,
           category:    _selectedCategory,
-          description: _descController.text.trim(),
+          description: _descFinal(),
           address:     addressText.isEmpty ? null : addressText,
           location:    geoPoint,
           budget:      double.tryParse(_budgetController.text.trim()),
@@ -408,6 +536,7 @@ class _BroadcastRequestScreenState
           documentUrls: allDocs,
           estimatedScope: _estimatedScope,
           allowPrivate: _allowPrivateEffective,
+          fulfillment: _isGoods ? _fulfillment : null,
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -424,7 +553,7 @@ class _BroadcastRequestScreenState
           profession:    _primaryProfession,
           professions:   _selectedProfessions,
           category:      _selectedCategory,
-          description:   _descController.text.trim(),
+          description:   _descFinal(),
           address:       addressText.isEmpty ? null : addressText,
           location:      geoPoint,
           budget:        double.tryParse(_budgetController.text.trim()),
@@ -441,10 +570,14 @@ class _BroadcastRequestScreenState
           createdAt:     DateTime.now(),
         );
         await ServiceRequestService.submitBroadcastRequest(request,
-            allowPrivate: _allowPrivateEffective);
+            allowPrivate: _allowPrivateEffective,
+            fulfillment: _isGoods ? _fulfillment : null,
+            parentOrderId: widget.parentOrderId,
+            targetCraftsmanId: widget.targetCraftsmanId,
+            targetCraftsmanName: widget.targetCraftsmanName);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('broadcastRequest_success'.tr()),
+              content: Text((widget.targetCraftsmanId != null ? 'bc_target_success' : 'broadcastRequest_success').tr(namedArgs: {'name': widget.targetCraftsmanName ?? ''})), // v174c-s
               backgroundColor: Colors.green));
           Navigator.pop(context, true);
         }
@@ -521,6 +654,32 @@ class _BroadcastRequestScreenState
         ])));
   }
 
+  // v187: odber / doručenie – každá voľba na vlastnom riadku (nezalamuje sa)
+  Widget _fulOption(String k) {
+    final sel = _fulfillment == k;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GestureDetector(
+        onTap: () => setState(() => _fulfillment = k),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: sel ? _kBg : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: sel ? _kPrimary : Colors.grey.shade300,
+                width: sel ? 2 : 1)),
+          child: Row(children: [
+            Icon(sel ? Icons.radio_button_checked : Icons.radio_button_off,
+                size: 20, color: sel ? _kPrimary : Colors.grey),
+            const SizedBox(width: 10),
+            Expanded(child: Text((_isRental ? 'rent_ful_$k' : 'ful_$k').tr(),
+                style: TextStyle(fontSize: 14,
+                    fontWeight: sel ? FontWeight.bold : FontWeight.w500))),
+          ]))));
+  }
+
   Widget _docTile(String name, VoidCallback onRemove) => Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -541,7 +700,10 @@ class _BroadcastRequestScreenState
 
   @override
   Widget build(BuildContext context) {
-    final categories = kProfessionCategories[_primaryProfession] ?? [];
+    // v184: tovar = vždy cenová ponuka (bez hodín a odhadu rozsahu)
+    if (_isGoods) { _quoteRequired = true; _quoteBasis = 'documents'; _estimatedScope = null; }
+    _applyModes(); // v195d
+    final categories = _catsFor(_primaryProfession);
     final isEditing  = widget.isEditing;
 
     return Scaffold(
@@ -586,7 +748,7 @@ class _BroadcastRequestScreenState
                             fontWeight: FontWeight.bold,
                             letterSpacing: -0.5)),
                         const SizedBox(height: 2),
-                        Text('broadcastRequest_info'.tr(),
+                        Text((widget.targetCraftsmanId != null ? 'bc_target_banner' : 'broadcastRequest_info').tr(namedArgs: {'name': widget.targetCraftsmanName ?? ''}), // v174c
                           style: const TextStyle(
                             color: Colors.white70, fontSize: 12),
                           maxLines: 1,
@@ -604,7 +766,7 @@ class _BroadcastRequestScreenState
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
 
               // ── Info banner (new only) ─────────────────────────────
-              if (!isEditing) ...[
+              if (!isEditing && widget.targetCraftsmanId == null) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -630,6 +792,24 @@ class _BroadcastRequestScreenState
                 const SizedBox(height: 20),
               ],
 
+              if (widget.targetCraftsmanId != null) ...[ // v174
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: _kPrimary.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _kPrimary.withOpacity(0.25))),
+                  child: Row(children: [
+                    const Icon(Icons.person_pin_outlined, size: 18, color: _kPrimary),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(
+                      'bc_target_banner'.tr(namedArgs: {'name': widget.targetCraftsmanName ?? ''}),
+                      style: const TextStyle(fontSize: 13, height: 1.4, color: Color(0xFF1E293B)))),
+                  ])),
+              ],
+
               // ── Profession (multi-select, max 3) ───────────────────
               Row(children: [
                 Expanded(
@@ -637,7 +817,7 @@ class _BroadcastRequestScreenState
                       'broadcastRequest_profession'.tr(),
                       Icons.handyman_outlined)),
                 Text(
-                  '${_selectedProfessions.length}/$kMaxBroadcastProfessions',
+                  '${_professionChosen ? _selectedProfessions.length : 0}/$kMaxBroadcastProfessions', // v184
                   style: TextStyle(fontSize: 12,
                       color: Colors.grey.shade500,
                       fontWeight: FontWeight.w600)),
@@ -648,67 +828,16 @@ class _BroadcastRequestScreenState
                   style: TextStyle(
                       fontSize: 12, color: Colors.grey.shade500)),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8, runSpacing: 8,
-                children: kProfessionCategories.keys.map((p) {
-                  final sel = _selectedProfessions.contains(p);
-                  final isPrimary = sel && _primaryProfession == p;
-                  final atLimit = !sel &&
-                      _selectedProfessions.length >=
-                          kMaxBroadcastProfessions;
-                  return GestureDetector(
-                    onTap: () => _toggleProfession(p),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: sel
-                            ? _kPrimary
-                            : (atLimit ? Colors.grey.shade100 : Colors.white),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: sel
-                                ? _kPrimary : Colors.grey.shade300,
-                            width: sel ? 2 : 1),
-                        boxShadow: sel ? [BoxShadow(
-                            color: _kPrimary.withOpacity(0.2),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2))] : []),
-                      child: Row(mainAxisSize: MainAxisSize.min,
-                          children: [
-                        Icon(kProfessionIcons[p] ?? Icons.handyman_outlined,
-                            size: 14,
-                            color: sel
-                                ? Colors.white
-                                : (atLimit
-                                    ? Colors.grey.shade400
-                                    : _kPrimary)),
-                        const SizedBox(width: 6),
-                        Text(p.tr(), style: TextStyle(fontSize: 13,
-                            fontWeight: sel
-                                ? FontWeight.bold : FontWeight.normal,
-                            color: sel
-                                ? Colors.white
-                                : (atLimit
-                                    ? Colors.grey.shade400
-                                    : Colors.grey.shade700))),
-                        if (isPrimary) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.25),
-                                borderRadius: BorderRadius.circular(8)),
-                            child: Text(
-                                'broadcastRequest_profession_primary'.tr(),
-                                style: const TextStyle(fontSize: 9,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold))),
-                        ],
-                      ])));
-                }).toList()),
+              ProfessionPicker(
+                keys: {...kAllProfessionKeys, ...kProfessionCategories.keys}.toList(),
+                selected: _professionChosen ? _selectedProfessions : const <String>[], // v184
+                goodsHint: true,
+                onToggle: _toggleProfession),
+              if (!_professionChosen)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('bc_choose_profession'.tr(),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.orange.shade800))),
               if (_privEnabled &&
                   privateAllowedAll(_selectedProfessions)) ...[
                 const SizedBox(height: 12),
@@ -728,6 +857,7 @@ class _BroadcastRequestScreenState
               const SizedBox(height: 20),
 
               // ── Category (viazaná na primárnu profesiu) ────────────
+              if (_professionChosen) ...[ // v184-cat
               _sectionTitle('broadcastRequest_category'.tr(),
                   Icons.category_outlined),
               const SizedBox(height: 10),
@@ -761,9 +891,10 @@ class _BroadcastRequestScreenState
                               : Colors.grey.shade700))));
                 }).toList()),
               const SizedBox(height: 20),
+              ],
 
               // ── Description ────────────────────────────────────────
-              _sectionTitle('broadcastRequest_desc'.tr(),
+              _sectionTitle((_isGoods ? (_isRental ? 'rent_desc' : 'bc_goods_desc') : 'broadcastRequest_desc').tr(),
                   Icons.description_outlined),
               const SizedBox(height: 10),
               Container(
@@ -778,13 +909,13 @@ class _BroadcastRequestScreenState
                   controller: _descController,
                   maxLines: 4, maxLength: 600,
                   decoration: InputDecoration(
-                    hintText: 'broadcastRequest_desc_hint'.tr(),
+                    hintText: (_isGoods ? (_isRental ? 'rent_desc_hint' : 'bc_goods_desc_hint') : 'broadcastRequest_desc_hint').tr(),
                     hintStyle: TextStyle(
                         color: Colors.grey.shade400, fontSize: 13),
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.all(14)),
                   validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'broadcastRequest_desc_required'.tr() : null)),
+                      ? (_isGoods ? (_isRental ? 'rent_desc_required' : 'bc_goods_desc_required') : 'broadcastRequest_desc_required').tr() : null)),
               const SizedBox(height: 20),
 
               // ── Krajina (v42-country) ──────────────────────────────
@@ -808,7 +939,7 @@ class _BroadcastRequestScreenState
                         DropdownMenuItem(
                             value: c, child: Text(_kCountryLabel[c]!)),
                     ],
-                    onChanged: widget.existingRequest != null
+                    onChanged: (widget.existingRequest != null || widget.targetCraftsmanId != null)
                         ? null
                         : (v) {
                             if (v == null) return;
@@ -831,7 +962,33 @@ class _BroadcastRequestScreenState
                 icon: Icons.location_on_outlined),
               const SizedBox(height: 20),
 
+              // ── Obdobie prenájmu (v195) ──────────────────────────
+              if (_isRental) ...[
+                _sectionTitle('rent_period'.tr(), Icons.event_outlined),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _pickRentRange,
+                  icon: const Icon(Icons.date_range_outlined),
+                  label: Text(_rentRange == null
+                      ? 'rent_period_pick'.tr()
+                      : '${_fmtD(_rentRange!.start)} – ${_fmtD(_rentRange!.end)}'),
+                ),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Odber / doručenie (len tovar) ─────────────────────
+              if (_isGoods) ...[
+                _sectionTitle('ful_title'.tr(), Icons.local_shipping_outlined),
+                const SizedBox(height: 10),
+                for (final k in const ['pickup', 'shipping', 'both']) _fulOption(k), // v187
+                const SizedBox(height: 8),
+                Text((_isRental ? 'rent_flow_info' : 'goods_flow_info').tr(),
+                    style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade600)),
+                const SizedBox(height: 20),
+              ],
+
               // ── Spôsob platby ───────────────────────────────────────
+              if (_showPayChoice) ...[
               _sectionTitle('pay_title'.tr(), Icons.payments_outlined),
               const SizedBox(height: 10),
               _choiceCard(
@@ -848,6 +1005,7 @@ class _BroadcastRequestScreenState
                 icon: Icons.schedule_outlined,
                 onTap: () => setState(() => _quoteRequired = false)),
               const SizedBox(height: 12),
+              ],
               if (!_quoteRequired) ...[
                 // v46-hourly-flow
                 Container(
@@ -926,6 +1084,7 @@ class _BroadcastRequestScreenState
                           onPressed: () =>
                               setState(() => _quoteDeadline = null)),
                     ]),
+                    if (_showBasis) ...[
                     const SizedBox(height: 14),
                     Text('inspection_basis_title'.tr(),
                         style: const TextStyle(fontSize: 13,
@@ -943,7 +1102,13 @@ class _BroadcastRequestScreenState
                       subtitle: 'inspection_basis_visit_desc'.tr(namedArgs:
                           {'fee': _inspectionFee.toStringAsFixed(0)})
                           .replaceAll('\u20ac', Markets.of(_market).symbol)),
-                    if (_quoteBasis == 'documents') ...[
+                    ],
+                    if (!_isGoods && _canInsp && !_canDocs) ...[
+                      const SizedBox(height: 14),
+                      Text('inspection_basis_visit_desc'.tr(namedArgs: {'fee': _inspectionFee.toStringAsFixed(0)}).replaceAll('\u20ac', Markets.of(_market).symbol),
+                          style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700, height: 1.4)),
+                    ],
+                    if (!_isGoods && _canDocs && _quoteBasis == 'documents') ...[
                       const SizedBox(height: 10),
                       Text('inspection_docs_hint'.tr(),
                           style: TextStyle(fontSize: 12,
@@ -963,6 +1128,26 @@ class _BroadcastRequestScreenState
                   ],
                 ])),
               const SizedBox(height: 20),
+
+              // ── Presný termín (v195e) ─────────────────────────────
+              if (_needsExact) ...[
+                _sectionTitle('exact_term'.tr(), Icons.event_available_outlined),
+                const SizedBox(height: 6),
+                Text((_exactRequired ? 'exact_term_hint_req' : 'exact_term_hint').tr(),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: OutlinedButton.icon(
+                    onPressed: _pickExact,
+                    icon: const Icon(Icons.schedule_outlined),
+                    label: Text(_exactAt == null ? 'exact_term_pick'.tr() : _fmtDT(_exactAt!)))),
+                  if (_exactAt != null)
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => setState(() => _exactAt = null)),
+                ]),
+                const SizedBox(height: 20),
+              ],
 
               // ── Timeframe ──────────────────────────────────────────
               _sectionTitle('broadcastRequest_timeframe'.tr(),
