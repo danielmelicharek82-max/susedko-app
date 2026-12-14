@@ -6,6 +6,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../services/inspection_service.dart';
+import 'package:homie/widgets/move_scope_picker.dart'; // v195t
+import 'package:homie/widgets/transport_details.dart'; // v195u
+import 'package:homie/widgets/work_details.dart'; // v195v
+import 'package:homie/widgets/service_details.dart'; // v195w
+import 'package:homie/widgets/extra_details.dart'; // v195x
 import '../../utils/markets.dart'; // v42-country
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -68,6 +73,7 @@ class _BroadcastRequestScreenState
   // zapnutom config/pricing.privateProvidersEnabled.
   bool _allowPrivate = false;
   bool _privEnabled = false;
+  PrivateConfig _privCfg = const PrivateConfig(); // v195zd
   // Tovar: 'pickup' (osobný odber) | 'shipping' (pošta/kuriér) | 'both'.
   String _fulfillment = 'both';
   DateTime? _quoteDeadline;
@@ -80,7 +86,8 @@ class _BroadcastRequestScreenState
   double _inspectionFee = InspectionService.defaultFee;
   // v42-country: krajina, kam sa dopyt posiela
   String _market = 'SK';
-  static const _kCountryOrder = ['SK', 'CZ', 'DE', 'AT', 'PL', 'HU', 'ES', 'US', 'CA'];
+  String _homeMarket = 'SK'; // v195zg-a: krajina uctu/zariadenia, v zozname prva
+  static const _kCountryOrder = ['SK', 'CZ', 'DE', 'AT', 'PL', 'HU', 'ES', 'US', 'CA', 'GB', 'FR', 'CH']; // v195zf
   static const _kCountryLabel = {
     'SK': '\u{1F1F8}\u{1F1F0} Slovensko',
     'CZ': '\u{1F1E8}\u{1F1FF} \u010cesko',
@@ -91,11 +98,15 @@ class _BroadcastRequestScreenState
     'ES': '\u{1F1EA}\u{1F1F8} Espa\u00f1a',
     'US': '\u{1F1FA}\u{1F1F8} USA',
     'CA': '\u{1F1E8}\u{1F1E6} Canada',
+    'GB': '\u{1F1EC}\u{1F1E7} United Kingdom', // v195zf
+    'FR': '\u{1F1EB}\u{1F1F7} France',
+    'CH': '\u{1F1E8}\u{1F1ED} Schweiz / Suisse',
   };
   static const _kCountryGeo = {
     'SK': 'Slovakia', 'CZ': 'Czechia', 'DE': 'Germany', 'AT': 'Austria',
     'PL': 'Poland', 'HU': 'Hungary', 'ES': 'Spain', 'US': 'United States',
-    'CA': 'Canada',
+    'CA': 'Canada', 'GB': 'United Kingdom', // v195ze
+    'FR': 'France', 'CH': 'Switzerland', // v195zf
   };
 
   String _deviceMarket() {
@@ -109,6 +120,36 @@ class _BroadcastRequestScreenState
     } catch (_) {
       return 'SK';
     }
+  }
+
+  // v195zg-c: vyber krajiny - domovska krajina prva, zoznam az po "Zmenit"
+  List<String> get _countryChoices {
+    final all = [_homeMarket, ..._kCountryOrder.where((c) => c != _homeMarket)];
+    return [for (final c in all) if (Markets.all.containsKey(c) || c == _market) c];
+  }
+  bool get _countryLocked => widget.existingRequest != null || widget.targetCraftsmanId != null;
+  String _changeLabel() {
+    const m = {
+      'sk': 'Zmeni\u0165', 'cs': 'Zm\u011bnit', 'de': '\u00c4ndern', 'en': 'Change',
+      'pl': 'Zmie\u0144', 'hu': 'M\u00f3dos\u00edt\u00e1s', 'es': 'Cambiar', 'fr': 'Modifier',
+    };
+    return m[context.locale.languageCode] ?? 'Change';
+  }
+  Future<void> _pickCountry() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final c in _countryChoices)
+            ListTile(
+              title: Text(_kCountryLabel[c]!),
+              trailing: c == _market ? const Icon(Icons.check, color: _kPrimary) : null,
+              onTap: () => Navigator.pop(ctx, c)),
+        ])));
+    if (v == null || v == _market || !mounted) return;
+    setState(() => _market = v);
+    _loadFee();
   }
 
   Future<void> _loadFee() async {
@@ -139,14 +180,15 @@ class _BroadcastRequestScreenState
         final f = rd.data()?['fulfillment'];
         if (f is String && const ['pickup', 'shipping', 'both'].contains(f)) _fulfillment = f;
       }
-      if (mounted) setState(() { _privEnabled = on; _allowPrivate = cur; });
+      final pc = await PrivateConfig.load(); // v195zd
+      if (mounted) setState(() { _privEnabled = on; _allowPrivate = cur; _privCfg = pc; });
     } catch (_) {}
   }
 
   /// Hodnota, ktorá sa uloží: len ak je funkcia zapnutá a všetky vybrané
   /// profesie sú povolené pre súkromné osoby.
   bool get _allowPrivateEffective =>
-      _privEnabled && _allowPrivate && privateAllowedAll(_selectedProfessions);
+      _privEnabled && _allowPrivate && _privCfg.allowsMarket(_market) && _privCfg.professionsOk(_market, _selectedProfessions); // v195zd
 
   Future<void> _loadCustomerMarket() async {
     try {
@@ -155,8 +197,9 @@ class _BroadcastRequestScreenState
       final d = await FirebaseFirestore.instance
           .collection('customers').doc(uid).get();
       final c = (d.data()?['market'] ?? '').toString().toUpperCase();
+      await Markets.loadConfig(); // v195ze
       if (mounted && Markets.all.containsKey(c) && widget.existingRequest == null && widget.targetCraftsmanId == null) {
-        setState(() => _market = c);
+        setState(() { _market = c; _homeMarket = c; }); // v195zg-e
         _loadFee();
       }
     } catch (_) {}
@@ -198,6 +241,33 @@ class _BroadcastRequestScreenState
   };
   static const Set<String> _kExactRequired = {'prof_transfer_letisko', 'prof_preprava_osob'};
   DateTime? _exactAt;
+  // v195t: sťahovanie a dovoz – rozsah práce a poschodie
+  String? _moveSvc;
+  String? _moveFloor;
+  // v195u: doprava – kam, osoby, zásielka, vozidlo
+  final TripData _trip = TripData();
+  bool get _needsTrip => _professionChosen && tripNeeded(_selectedProfessions);
+  // v195zc: pri doprave je „Odkiaľ“ povinné (pri úprave starého dopytu bez údajov o doprave nie)
+  bool get _fromRequired => _needsTrip && !(widget.isEditing && _trip.to.isEmpty);
+  // v195v: materiál a plocha
+  final WorkData _work = WorkData();
+  bool get _needsWork => _professionChosen && workNeeded(_selectedProfessions);
+  // v195w: zdravie/krása – miesto; zvieratá – druh a počet
+  final SvcData _svc = SvcData();
+  bool get _needsSvc => _professionChosen && svcNeeded(_selectedProfessions);
+  // v195x: IT/web, catering/podujatia, záhradník
+  final ExtData _ext = ExtData();
+  bool get _needsExt => _professionChosen && extNeeded(_selectedProfessions);
+  Map<String, dynamic>? get _allExtra {
+    final m = <String, dynamic>{...?_moveExtra, ...?(_needsTrip ? tripExtra(_selectedProfessions, _trip) : null), ...?(_needsWork ? workExtra(_selectedProfessions, _work) : null), ...?(_needsSvc ? svcExtra(_selectedProfessions, _svc) : null), ...?(_needsExt ? extExtra(_selectedProfessions, _ext) : null)};
+    return m.isEmpty ? null : m;
+  }
+  bool get _needsMove => _professionChosen && _selectedProfessions.any(kMoveProfs.contains);
+  bool get _moveCarryOk => _selectedProfessions.contains(kMoveCarryProf);
+  String? get _moveSvcEff => (_moveSvc == 'carry' && !_moveCarryOk) ? null : _moveSvc;
+  Map<String, dynamic>? get _moveExtra => (_needsMove && _moveSvcEff != null)
+      ? {'moveService': _moveSvcEff, if (moveNeedsFloor(_moveSvcEff) && _moveFloor != null) 'moveFloor': _moveFloor}
+      : null;
   bool get _needsExact => _professionChosen && _selectedProfessions.any(_kExactProfs.contains);
   bool get _exactRequired => _professionChosen && _selectedProfessions.any(_kExactRequired.contains);
   String _fmtDT(DateTime d) =>
@@ -218,7 +288,22 @@ class _BroadcastRequestScreenState
     setState(() => _exactAt = DateTime(d.year, d.month, d.day, t.hour, t.minute));
   }
   static const String _kExactMark = '📅 ';
-  String _descFinal() {
+  String _descFinal() { // v195t/v195u: + riadky „Údaje k doprave“ a „Rozsah práce“
+    var b = extStrip(svcStrip(workStrip(moveStrip(tripStrip(_descFinalBase()))))); // v195x
+    final ml = _needsMove ? moveLine(_moveSvcEff, _moveFloor) : null;
+    if (ml != null) b = '$ml\n$b';
+    if (_needsTrip) _trip.from = _addressController.text.trim(); // v195zc
+    final tl = _needsTrip ? tripLine(_selectedProfessions, _trip) : null;
+    if (tl != null) b = '$tl\n$b';
+    final wl = _needsWork ? workLine(_selectedProfessions, _work) : null; // v195v
+    if (wl != null) b = '$wl\n$b';
+    final sl = _needsSvc ? svcLine(_selectedProfessions, _svc) : null; // v195w
+    if (sl != null) b = '$sl\n$b';
+    final el = _needsExt ? extLine(_selectedProfessions, _ext) : null; // v195x
+    if (el != null) b = '$el\n$b';
+    return b;
+  }
+  String _descFinalBase() {
     var t = _descWithRent();
     if (!_needsExact) return t;
     final lines = t.split('\n')..removeWhere((l) => l.startsWith(_kExactMark));
@@ -254,6 +339,8 @@ class _BroadcastRequestScreenState
   void initState() {
     super.initState();
     _market = _deviceMarket();
+    _homeMarket = _market; // v195zg-b
+    Markets.loadConfig().then((_) { if (mounted) setState(() {}); }); // v195zf
     if (widget.targetMarket != null && Markets.all.containsKey(widget.targetMarket!.toUpperCase())) {
       _market = widget.targetMarket!.toUpperCase(); // v174
     }
@@ -291,7 +378,13 @@ class _BroadcastRequestScreenState
       _quoteBasis             = r.quoteBasis;
       _estimatedScope         = r.estimatedScope;
       _existingDocs.addAll(r.documentUrls);
-      _descController.text    = r.description;
+      _descController.text    = extStrip(svcStrip(workStrip(moveStrip(tripStrip(r.description))))); // v195x
+      _trip.loadFrom(r.rawData);
+      _work.loadFrom(r.rawData);
+      _svc.loadFrom(r.rawData);
+      _ext.loadFrom(r.rawData);
+      _moveSvc                = r.rawData['moveService']?.toString();
+      _moveFloor              = r.rawData['moveFloor']?.toString();
       _budgetController.text  = r.budget?.toStringAsFixed(0) ?? '';
       _addressController.text = r.address ?? '';
       _existingUrls.addAll(r.photoUrls);
@@ -468,6 +561,7 @@ class _BroadcastRequestScreenState
   }
 
   Future<void> _submit() async {
+    if (_needsTrip) _trip.from = _addressController.text.trim(); // v195zc
     if (!_formKey.currentState!.validate()) return;
     // v184: nič nevybraté -> nepustiť; tovar -> vždy cenová ponuka
     if (!_professionChosen) { _snack('bc_choose_profession'.tr()); return; }
@@ -475,6 +569,26 @@ class _BroadcastRequestScreenState
     _applyModes(); // v195d
     if (_isRental && _rentRange == null && !widget.isEditing) { _snack('rent_period_required'.tr()); return; } // v195
     if (_exactRequired && _exactAt == null && !widget.isEditing) { _snack('exact_term_required'.tr()); return; } // v195e
+    if (_needsMove && !(widget.isEditing && _moveSvc == null)) { // v195t
+      if (_moveSvcEff == null) { _snack('move_required'.tr()); return; }
+      if (moveNeedsFloor(_moveSvcEff) && _moveFloor == null) { _snack('move_floor_required'.tr()); return; }
+    }
+    if (_needsTrip && !(widget.isEditing && _trip.to.isEmpty)) { // v195u
+      final e = tripError(_selectedProfessions, _trip);
+      if (e != null) { _snack(e.tr()); return; }
+    }
+    if (_needsWork && !(widget.isEditing && _work.isEmpty)) { // v195v
+      final we = workError(_selectedProfessions, _work);
+      if (we != null) { _snack(we.tr()); return; }
+    }
+    if (_needsSvc && !(widget.isEditing && _svc.isEmpty)) { // v195w
+      final se = svcError(_selectedProfessions, _svc);
+      if (se != null) { _snack(se.tr()); return; }
+    }
+    if (_needsExt && !(widget.isEditing && _ext.isEmpty)) { // v195x
+      final xe = extError(_selectedProfessions, _ext);
+      if (xe != null) { _snack(xe.tr()); return; }
+    }
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -537,6 +651,7 @@ class _BroadcastRequestScreenState
           estimatedScope: _estimatedScope,
           allowPrivate: _allowPrivateEffective,
           fulfillment: _isGoods ? _fulfillment : null,
+          extra: _allExtra, // v195u
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -574,7 +689,8 @@ class _BroadcastRequestScreenState
             fulfillment: _isGoods ? _fulfillment : null,
             parentOrderId: widget.parentOrderId,
             targetCraftsmanId: widget.targetCraftsmanId,
-            targetCraftsmanName: widget.targetCraftsmanName);
+            targetCraftsmanName: widget.targetCraftsmanName,
+            extra: _allExtra); // v195u
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text((widget.targetCraftsmanId != null ? 'bc_target_success' : 'broadcastRequest_success').tr(namedArgs: {'name': widget.targetCraftsmanName ?? ''})), // v174c-s
@@ -838,8 +954,9 @@ class _BroadcastRequestScreenState
                   padding: const EdgeInsets.only(top: 8),
                   child: Text('bc_choose_profession'.tr(),
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.orange.shade800))),
-              if (_privEnabled &&
-                  privateAllowedAll(_selectedProfessions)) ...[
+              if (_privEnabled && // v195zd
+                  _privCfg.allowsMarket(_market) &&
+                  _privCfg.professionsOk(_market, _selectedProfessions)) ...[
                 const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -921,8 +1038,8 @@ class _BroadcastRequestScreenState
               // ── Krajina (v42-country) ──────────────────────────────
               _sectionTitle('country'.tr(), Icons.public),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+              Container( // v195zg-d: jeden riadok + "Zmenit"
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
@@ -930,37 +1047,72 @@ class _BroadcastRequestScreenState
                   boxShadow: [BoxShadow(
                       color: Colors.black.withOpacity(0.03),
                       blurRadius: 8)]),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _market,
-                    isExpanded: true,
-                    items: [
-                      for (final c in _kCountryOrder)
-                        DropdownMenuItem(
-                            value: c, child: Text(_kCountryLabel[c]!)),
-                    ],
-                    onChanged: (widget.existingRequest != null || widget.targetCraftsmanId != null)
-                        ? null
-                        : (v) {
-                            if (v == null) return;
-                            setState(() => _market = v);
-                            _loadFee();
-                          }))),
+                child: Row(children: [
+                  Expanded(child: Text(_kCountryLabel[_market] ?? _market,
+                      style: const TextStyle(fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B)))),
+                  if (!_countryLocked)
+                    TextButton(
+                      onPressed: _pickCountry,
+                      child: Text(_changeLabel())),
+                ])),
               const SizedBox(height: 20),
 
               // ── Address ────────────────────────────────────────────
-              _sectionTitle('broadcastRequest_address'.tr(),
+              _sectionTitle((_needsTrip ? tripFromLabelKey(_selectedProfessions) : 'broadcastRequest_address').tr(), // v195zc
                   Icons.location_on_outlined),
-              const SizedBox(height: 6),
-              Text('broadcastRequest_address_info'.tr(),
-                  style: TextStyle(
-                      fontSize: 12, color: Colors.grey.shade500)),
+              if (!_needsTrip) ...[
+                const SizedBox(height: 6),
+                Text('broadcastRequest_address_info'.tr(),
+                    style: TextStyle(
+                        fontSize: 12, color: Colors.grey.shade500)),
+              ],
               const SizedBox(height: 8),
               _inputField(
                 controller: _addressController,
                 hint: 'broadcastRequest_address_hint'.tr(),
-                icon: Icons.location_on_outlined),
+                icon: Icons.location_on_outlined,
+                validator: _fromRequired
+                    ? (v) => (v == null || v.trim().isEmpty) ? 'trip_from_required'.tr() : null
+                    : null),
               const SizedBox(height: 20),
+
+              // ── Údaje k doprave (v195u) ──────────────────────────
+              if (_needsTrip) ...[ // v195u
+                TripDetailsPicker(
+                  profs: _selectedProfessions.toSet(),
+                  data: _trip,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Materiál a plocha (v195v) ────────────────────────
+              if (_needsWork) ...[ // v195v
+                WorkDetailsPicker(
+                  profs: _selectedProfessions.toSet(),
+                  data: _work,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Údaje k službe (v195w) ───────────────────────────
+              if (_needsSvc) ...[ // v195w
+                SvcDetailsPicker(
+                  profs: _selectedProfessions.toSet(),
+                  data: _svc,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Doplňujúce údaje (v195x) ─────────────────────────
+              if (_needsExt) ...[ // v195x
+                ExtDetailsPicker(
+                  profs: _selectedProfessions.toSet(),
+                  data: _ext,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
 
               // ── Obdobie prenájmu (v195) ──────────────────────────
               if (_isRental) ...[
@@ -1128,6 +1280,20 @@ class _BroadcastRequestScreenState
                   ],
                 ])),
               const SizedBox(height: 20),
+
+              // ── Rozsah práce: sťahovanie / dovoz (v195t) ──────────
+              if (_needsMove) ...[
+                MoveScopePicker(
+                  svc: _moveSvcEff,
+                  floor: _moveFloor,
+                  allowCarry: _moveCarryOk,
+                  onSvc: (v) => setState(() {
+                    _moveSvc = v;
+                    if (!moveNeedsFloor(v)) _moveFloor = null;
+                  }),
+                  onFloor: (v) => setState(() => _moveFloor = v)),
+                const SizedBox(height: 20),
+              ],
 
               // ── Presný termín (v195e) ─────────────────────────────
               if (_needsExact) ...[

@@ -60,6 +60,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
   final Set<String> _selectedProfessions = {};
   CraftsmanExtras _extras = CraftsmanExtras();
   String _providerType = 'company'; // v195g
+  String _market = 'SK'; // v195zd
+  PrivateConfig _privCfg = const PrivateConfig(); // v195zd
   bool _licenceOk = false; // v195f: oprávnenie na prepravu osôb
   // v169: predajca len tovaru (všetky vybrané profesie sú tovarové) nemá hodinovú sadzbu.
   bool get _goodsOnlySelected =>
@@ -107,6 +109,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         _phoneController.text      = (doc.data()?['phone'] ?? '') as String;
         _licenceOk = doc.data()?['transportLicenceConfirmed'] == true; // v195f
         _providerType = (doc.data()?['providerType'] ?? 'company').toString(); // v195g
+        _market = (doc.data()?['market'] ?? doc.data()?['countryCode'] ?? 'SK').toString().toUpperCase(); // v195zd
+        PrivateConfig.load().then((pc) { if (mounted) setState(() => _privCfg = pc); });
         _hourlyRateController.text = c.hourlyRate?.toStringAsFixed(0) ?? '';
         _selectedProfessions
           ..clear()
@@ -154,7 +158,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         ? c.skills.map((s) => s.tr()).join(', ')
         : c.profession.tr();
     final rate = ((c.hourlyRate ?? 0) > 0 && !(c.skills.isNotEmpty && c.skills.every(isGoodsProfession)))
-        ? '\n💶 ${_customerPrice(c.hourlyRate!).toStringAsFixed(0)} ${c.currencySymbol}/hod' : '';
+        ? '\n💶 ${_customerPrice(c.hourlyRate!).toStringAsFixed(0)} ${c.currencySymbol}/h' : '';
     final city = c.cityName != null ? '\n📍 ${c.cityName}' : '';
     final text = '🔧 ${c.name} — Susedko\n\n'
         '${'cp_shareServices'.tr()}:\n$professions$city$rate\n\n'
@@ -246,8 +250,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
       return;
     }
     // v195g: súkromná osoba smie len profesie skupiny B/C (nie Prenájom, Transfery, remeslá…)
-    if (_providerType == 'private' && !privateAllowedAll(_selectedProfessions.toList())) {
-      final notOk = _selectedProfessions.where((k) => !privateAllowed(k)).map((k) => k.tr()).join(', ');
+    if (_providerType == 'private' && !_privCfg.professionsOk(_market, _selectedProfessions.toList())) { // v195zd
+      final notOk = _selectedProfessions.where((k) => !_privCfg.professionOk(_market, k)).map((k) => k.tr()).join(', ');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('private_switch_blocked'.tr(namedArgs: {'list': notOk})),
           backgroundColor: Colors.orange));

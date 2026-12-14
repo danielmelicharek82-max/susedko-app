@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import '../../models/service_request.dart';
 import '../../services/service_request_service.dart';
 import '../chat_screen.dart';
+import 'open_requests_screen.dart'; // v195z
+import '../../widgets/request_facts.dart'; // v195y
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -36,7 +38,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this); // v195z: + Cenové ponuky
     final uid = user?.uid;
     if (uid != null) {
       _ordersSub = FirebaseFirestore.instance
@@ -307,6 +309,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
                   fontWeight: FontWeight.bold, fontSize: 13),
               tabs: [
                 Tab(text: 'requestsPending'.tr()),
+                Tab(text: 'requestsTargeted'.tr()), // v195z
                 Tab(text: 'requestsHandled'.tr()),
               ]),
           ),
@@ -329,6 +332,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
               controller: _tabController,
               children: [
                 _buildList(pending, showActions: true),
+                const OpenRequestsScreen(embedded: true, targeted: true), // v195z
                 _buildList(handled, showActions: false),
               ]);
           }),
@@ -349,6 +353,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
         labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
         tabs: [
           Tab(text: 'requestsPending'.tr()),
+          Tab(text: 'requestsTargeted'.tr()), // v195z
           Tab(text: 'requestsHandled'.tr()),
         ])),
     Expanded(child: StreamBuilder<List<ServiceRequest>>(
@@ -369,6 +374,7 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
           controller: _tabController,
           children: [
             _buildList(pending, showActions: true),
+            const OpenRequestsScreen(embedded: true, targeted: true), // v195z
             _buildList(handled, showActions: false),
           ]);
       })),
@@ -508,26 +514,16 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
                 _kPrimary.withOpacity(0.08), _kPrimary),
             const SizedBox(height: 8),
 
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200)),
-              child: Text(r.description,
-                  style: TextStyle(fontSize: 13,
-                      color: Colors.grey.shade700, height: 1.4),
-                  maxLines: 3, overflow: TextOverflow.ellipsis)),
+            RequestFacts(description: r.description), // v195y
             const SizedBox(height: 8),
 
             if (r.address != null)
               _row(Icons.location_on_outlined, r.address!),
             if (r.budget != null)
-              _row(Icons.euro_outlined,
+              _row(r.currencySymbol == '€' ? Icons.euro_outlined : Icons.payments_outlined,
                   'budget'.tr(namedArgs: {
                     'amount': r.budget!.toStringAsFixed(0),
-                  })),
+                  }).replaceAll('€', r.currencySymbol)),
             _row(Icons.schedule_outlined, _timeframeLabel(r.timeframe)),
 
             if (r.photoUrls.isNotEmpty) ...[

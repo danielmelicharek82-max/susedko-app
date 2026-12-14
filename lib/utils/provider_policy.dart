@@ -1,4 +1,5 @@
 // lib/utils/provider_policy.dart
+import 'package:cloud_firestore/cloud_firestore.dart'; // v195zd
 // Zrkadlo functions/provider_policy.js — ktoré profesie smie robiť súkromná osoba.
 // Neuvedená profesia = skupina A (len firma / SZČO). Udržiavať v súlade so serverom.
 
@@ -115,3 +116,77 @@ bool needsTransportLicence(Iterable<String> professions) => professions.any(kLic
 // v195f: preprava / doprava za pevnú cenu – ponuka sa označuje "Cena prepravy" namiesto "Práca".
 const Set<String> kRideProfessions = {'prof_transfer_letisko', 'prof_preprava_osob', 'prof_kurier', 'prof_odtahova_sluzba'};
 bool isRideProfession(String p) => kRideProfessions.contains(p);
+
+// v195zd: súkromné osoby po krajinách (zrkadlo functions/provider_policy.js).
+// SK = pôvodný zoznam (kPrivateAllowedProfessions); CZ a PL užší zoznam; ostatné krajiny: žiadna profesia.
+// Zoznam povolených krajín: config/pricing.privateMarkets (chýba = len SK), zoznam profesií sa dá prepísať v config/pricing.privateProfessions.
+final Set<String> _kPrivCommon = {
+  'prof_upratovanie', 'prof_zehlenie', 'prof_umyvanie_okien', 'prof_tepovanie', 'prof_pomoc_domacnosti',
+  'prof_zahradnik',
+  'prof_stahovanie', 'prof_stahovacie_sluzby', 'prof_vypratavanie',
+  'prof_doucovatel', 'prof_lektor', 'prof_jazykovy_lektor', 'prof_hudobny_ucitel',
+};
+final Map<String, Set<String>> kPrivateByMarket = {
+  'CZ': {..._kPrivCommon},
+  'PL': {..._kPrivCommon, 'prof_starostlivost_zvierata', 'prof_montaz_nabytku', 'prof_grafik'},
+};
+
+/// Je súkromná osoba v tejto krajine povolená? (zoznam z config/pricing.privateMarkets, chýba = len SK)
+bool privateMarketEnabled(Iterable<String>? list, String? market) {
+  final src = (list ?? const <String>[]).map((e) => e.trim().toUpperCase()).toList();
+  final l = src.isEmpty ? <String>['SK'] : src;
+  return l.contains((market ?? 'SK').trim().toUpperCase());
+}
+
+/// Smie súkromná osoba z danej krajiny robiť profesiu?
+bool privateAllowedIn(String? market, String profession, {Map<String, dynamic>? overrides}) {
+  final m = (market ?? 'SK').trim().toUpperCase();
+  final ov = overrides == null ? null : overrides[m];
+  if (ov is List) return ov.map((e) => e.toString()).contains(profession);
+  if (m == 'SK') return privateAllowed(profession);
+  return (kPrivateByMarket[m] ?? const <String>{}).contains(profession);
+}
+
+bool privateAllowedAllIn(String? market, Iterable<String> professions, {Map<String, dynamic>? overrides}) =>
+    professions.isNotEmpty && professions.every((p) => privateAllowedIn(market, p, overrides: overrides));
+
+/// Nastavenie súkromných osôb z config/pricing (cache 5 minút).
+class PrivateConfig {
+  final bool enabled;
+  final List<String> markets;
+  final Map<String, dynamic> overrides;
+  const PrivateConfig({this.enabled = false, this.markets = const ['SK'], this.overrides = const <String, dynamic>{}});
+
+  bool allowsMarket(String? market) => enabled && privateMarketEnabled(markets, market);
+  bool professionOk(String? market, String profession) =>
+      privateAllowedIn(market, profession, overrides: overrides);
+  bool professionsOk(String? market, Iterable<String> professions) =>
+      privateAllowedAllIn(market, professions, overrides: overrides);
+
+  static PrivateConfig? _cache;
+  static DateTime? _cacheAt;
+
+  static Future<PrivateConfig> load({bool force = false}) async {
+    final c = _cache;
+    final at = _cacheAt;
+    if (!force && c != null && at != null && DateTime.now().difference(at).inMinutes < 5) return c;
+    try {
+      final d = await FirebaseFirestore.instance.collection('config').doc('pricing').get();
+      final m = d.data() ?? <String, dynamic>{};
+      final mk = m['privateMarkets'];
+      final ov = m['privateProfessions'];
+      final cfg = PrivateConfig(
+        enabled: m['privateProvidersEnabled'] == true,
+        markets: (mk is List && mk.isNotEmpty)
+            ? mk.map((e) => e.toString().trim().toUpperCase()).toList()
+            : const <String>['SK'],
+        overrides: ov is Map ? Map<String, dynamic>.from(ov) : const <String, dynamic>{},
+      );
+      _cache = cfg;
+      _cacheAt = DateTime.now();
+      return cfg;
+    } catch (_) {
+      return _cache ?? const PrivateConfig();
+    }
+  }
+}

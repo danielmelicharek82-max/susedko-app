@@ -987,7 +987,7 @@ class _RequestInterestedScreenState
                       end: Alignment.bottomRight),
                     borderRadius: BorderRadius.circular(10)),
                   child: Text(
-                    '${c.displayRate!.toStringAsFixed(0)} €/h',
+                    '${c.displayRate!.toStringAsFixed(0)} ${widget.request.currencySymbol}/h',
                     style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.bold, fontSize: 12))),
               ],

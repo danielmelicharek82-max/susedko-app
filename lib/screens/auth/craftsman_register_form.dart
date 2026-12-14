@@ -435,16 +435,21 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
   bool _licenceOk       = false; // v195: oprávnenie na prepravu osôb
   final Set<String> _selectedProfessionKeys = {};
 
-  late final List<String> _countryNames;
+  late List<String> _countryNames; // v195ze: obnoví sa po načítaní config
   String _selectedCountry     = 'Slovakia';
   String _selectedCountryCode = 'SK';
   bool _allowPrivate = false;
+  PrivateConfig _privCfg = const PrivateConfig(); // v195zd
 
   @override
   void initState() {
     super.initState();
     _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()); // v180
+    Markets.loadConfig().then((_) { // v195ze: krajiny otvorené cez config/pricing.enabledMarkets
+      if (mounted) setState(() => _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()));
+    });
     _loadPrivateFlag();
+    PrivateConfig.load().then((c) { if (mounted) setState(() => _privCfg = c); }); // v195zd
   }
 
   Future<void> _loadPrivateFlag() async {
@@ -552,9 +557,9 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
 
     // Súkromná osoba smie robiť len vybrané profesie.
     if (_billing.providerType == 'private' &&
-        !privateAllowedAll(_selectedProfessionKeys)) {
+        !_privCfg.professionsOk(_selectedCountryCode, _selectedProfessionKeys)) { // v195zd
       final notOk = _selectedProfessionKeys
-          .where((k) => !privateAllowed(k)).map((k) => k.tr()).join(', ');
+          .where((k) => !_privCfg.professionOk(_selectedCountryCode, k)).map((k) => k.tr()).join(', ');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('private_switch_blocked'.tr(namedArgs: {'list': notOk})),
           backgroundColor: Colors.orange));
@@ -770,10 +775,10 @@ class _CraftsmanRegisterFormState extends State<CraftsmanRegisterForm> {
           ],
           const SizedBox(height: 24),
 
-          _sectionTitle('pricingInfo'.tr(), Icons.euro_outlined),
+          _sectionTitle('pricingInfo'.tr(), Markets.of(_selectedCountryCode).symbol == '€' ? Icons.euro_outlined : Icons.payments_outlined),
           const SizedBox(height: 12),
-          _buildField(_hourlyRateController, 'hourlyRateLabel'.tr(),
-              Icons.euro_outlined, keyboardType: TextInputType.number,
+          _buildField(_hourlyRateController, 'hourlyRateLabel'.tr().replaceAll('€', Markets.of(_selectedCountryCode).symbol),
+              Markets.of(_selectedCountryCode).symbol == '€' ? Icons.euro_outlined : Icons.payments_outlined, keyboardType: TextInputType.number,
               helper: 'hourlyRateHelper'.tr()),
           const SizedBox(height: 12),
           TextField(

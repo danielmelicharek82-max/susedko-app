@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../utils/markets.dart'; // v195zh
 import 'package:intl/intl.dart';
 import '../../models/work_order.dart';
 import 'broadcast_request_screen.dart';
@@ -366,8 +367,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   text: 'order_pay_deposit_desc'.tr()),
                 const SizedBox(height: 8),
                 _gradientBtn(
-                  label: 'order_pay_deposit_btn'.tr(namedArgs: {
-                    'deposit': o.depositGross.toStringAsFixed(2)}),
+                  label: Markets.cur('order_pay_deposit_btn'.tr(namedArgs: {
+                    'deposit': o.depositGross.toStringAsFixed(2)}), o.currency),
                   icon: Icons.payment_outlined,
                   onTap: () => Navigator.push(context, MaterialPageRoute(
                       builder: (_) => WorkOrderPaymentScreen(order: o)))),
@@ -376,9 +377,9 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   color: Colors.blueGrey,
                   icon: Icons.event_available_outlined,
                   title: 'order_deposit_later_title'.tr(),
-                  text: 'order_deposit_later_desc'.tr(namedArgs: {
+                  text: Markets.cur('order_deposit_later_desc'.tr(namedArgs: {
                     'date': DateFormat('d.M.yyyy').format(o.depositPayableFrom!),
-                    'deposit': o.depositGross.toStringAsFixed(2)})),
+                    'deposit': o.depositGross.toStringAsFixed(2)}), o.currency)),
             ],
 
             // ── PEVNÁ CENA: doklad o nákupe materiálu ─────────────────
@@ -390,8 +391,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   color: Colors.green,
                   icon: Icons.receipt_long_outlined,
                   title: 'order_material_proof_title'.tr(),
-                  text: 'order_material_proof_desc'.tr(namedArgs: {
-                    'amount': o.materialProofAmount.toStringAsFixed(2)})),
+                  text: Markets.cur('order_material_proof_desc'.tr(namedArgs: {
+                    'amount': o.materialProofAmount.toStringAsFixed(2)}), o.currency)),
                 if (o.materialProofUrl != null) ...[
                   const SizedBox(height: 6),
                   Align(
@@ -433,12 +434,12 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                 color: Colors.teal,
                 icon: Icons.task_alt_rounded,
                 title: (o.isGoods ? (o.isRental ? 'rent_done_customer_title' : 'goods_done_customer_title') : 'order_done_customer_title').tr(),
-                text: (o.isGoods ? (o.isRental ? 'rent_done_customer_desc' : 'goods_done_customer_desc') : 'order_done_customer_desc').tr(namedArgs: {
-                  'balance': _dueNow(o).toStringAsFixed(2)})),
+                text: Markets.cur((o.isGoods ? (o.isRental ? 'rent_done_customer_desc' : 'goods_done_customer_desc') : 'order_done_customer_desc').tr(namedArgs: {
+                  'balance': _dueNow(o).toStringAsFixed(2)}), o.currency)),
               const SizedBox(height: 8),
               _gradientBtn(
-                label: (o.isGoods ? (o.isRental ? 'rent_approve_btn' : 'goods_approve_btn') : 'order_approve_pay_btn').tr(namedArgs: {
-                  'balance': _dueNow(o).toStringAsFixed(2)}),
+                label: Markets.cur((o.isGoods ? (o.isRental ? 'rent_approve_btn' : 'goods_approve_btn') : 'order_approve_pay_btn').tr(namedArgs: {
+                  'balance': _dueNow(o).toStringAsFixed(2)}), o.currency),
                 icon: Icons.check_circle_outline,
                 onTap: () => _approveFixed(o)),
               const SizedBox(height: 8),
@@ -470,9 +471,9 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   'refund_pending_decision' => 'order_cust_deposit_pending'.tr(),
                   'refunded' => 'order_cust_deposit_refunded'.tr(),
                   'kept' => 'order_cust_deposit_kept'.tr(),
-                  'partially_kept' => 'order_cust_deposit_partial'.tr(namedArgs: {
+                  'partially_kept' => Markets.cur('order_cust_deposit_partial'.tr(namedArgs: {
                     'kept': o.depositKeptAmount.toStringAsFixed(2),
-                    'refund': o.depositRefundAmount.toStringAsFixed(2)}),
+                    'refund': o.depositRefundAmount.toStringAsFixed(2)}), o.currency),
                   _ => 'order_cust_deposit_failed'.tr(),
                 }),
             ],
@@ -580,8 +581,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                 !o.isCommission && o.weeklyInvoiceId == null) ...[
               const SizedBox(height: 12),
               _gradientBtn(
-                label: 'payBtn'.tr(namedArgs: {
-                  'total': (o.balanceGross ?? 0).toStringAsFixed(2)}),
+                label: Markets.cur('payBtn'.tr(namedArgs: {
+                  'total': (o.balanceGross ?? 0).toStringAsFixed(2)}), o.currency),
                 icon: Icons.payment_outlined,
                 onTap: () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => WorkOrderPaymentScreen(order: o)))),
@@ -605,20 +606,20 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                   _priceRow(Icons.timelapse_outlined,
                       'paymentDue_worked'.tr(),
                       '${o.loggedHours?.toStringAsFixed(1)} h'),
-                  _priceRow(Icons.euro_outlined,
+                  _priceRow(o.currencySymbol == '€' ? Icons.euro_outlined : Icons.payments_outlined,
                       'paymentDue_rate'.tr(),
-                      '${(o.loggedHours != null && o.loggedHours! > 0 && o.calculatedTotal != null ? o.calculatedTotal! / o.loggedHours! : o.hourlyRate ?? 0).toStringAsFixed(0)} €/h'),
+                      '${(o.loggedHours != null && o.loggedHours! > 0 && o.calculatedTotal != null ? o.calculatedTotal! / o.loggedHours! : o.hourlyRate ?? 0).toStringAsFixed(0)} ${o.currencySymbol}/h'),
                   const Divider(height: 16),
                   _priceRow(Icons.payments_outlined,
                       'paymentDue_total'.tr(),
-                      '${o.calculatedTotal?.toStringAsFixed(2)} €',
+                      '${o.calculatedTotal?.toStringAsFixed(2)} ${o.currencySymbol}',
                       bold: true, color: _kPrimary),
                 ])),
               const SizedBox(height: 10),
               _gradientBtn(
-                label: 'payBtn'.tr(namedArgs: {
+                label: Markets.cur('payBtn'.tr(namedArgs: {
                   'total': o.calculatedTotal?.toStringAsFixed(2) ?? '?',
-                }),
+                }), o.currency),
                 icon: Icons.payment_outlined,
                 onTap: () => Navigator.push(context,
                     MaterialPageRoute(builder: (_) =>
@@ -679,10 +680,10 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                       color: Colors.green.shade700, size: 16),
                   const SizedBox(width: 8),
                   Text(
-                    'paid_label'.tr(namedArgs: {
+                    Markets.cur('paid_label'.tr(namedArgs: {
                       'total': (o.isFixed ? o.totalWithVat : o.calculatedTotal)
                               ?.toStringAsFixed(2) ?? '?',
-                    }),
+                    }), o.currency),
                     style: TextStyle(fontSize: 13,
                         color: Colors.green.shade700,
                         fontWeight: FontWeight.bold)),
@@ -1009,8 +1010,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
           const SizedBox(height: 6),
           Text(
             '${o.loggedHours?.toStringAsFixed(1)} h '
-            '× ${o.hourlyRate?.toStringAsFixed(0)} €/h '
-            '= ${o.calculatedTotal?.toStringAsFixed(2)} €',
+            '× ${o.hourlyRate?.toStringAsFixed(0)} ${o.currencySymbol}/h '
+            '= ${o.calculatedTotal?.toStringAsFixed(2)} ${o.currencySymbol}',
             style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
           const SizedBox(height: 24),
 
@@ -1206,11 +1207,11 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
       const SizedBox(height: 10),
       _priceRow(Icons.timelapse_outlined, 'hoursLogged_worked'.tr(),
           '${o.loggedHours?.toStringAsFixed(1)} h'),
-      _priceRow(Icons.euro_outlined, 'hoursLogged_rate'.tr(),
-          '${(o.loggedHours != null && o.loggedHours! > 0 && o.calculatedTotal != null ? o.calculatedTotal! / o.loggedHours! : o.hourlyRate ?? 0).toStringAsFixed(0)} €/h'),
+      _priceRow(o.currencySymbol == '€' ? Icons.euro_outlined : Icons.payments_outlined, 'hoursLogged_rate'.tr(),
+          '${(o.loggedHours != null && o.loggedHours! > 0 && o.calculatedTotal != null ? o.calculatedTotal! / o.loggedHours! : o.hourlyRate ?? 0).toStringAsFixed(0)} ${o.currencySymbol}/h'),
       const Divider(height: 14),
       _priceRow(Icons.payments_outlined, 'hoursLogged_total'.tr(),
-          '${o.calculatedTotal?.toStringAsFixed(2)} €', bold: true),
+          '${o.calculatedTotal?.toStringAsFixed(2)} ${o.currencySymbol}', bold: true),
       if (o.craftsmanNote != null && o.craftsmanNote!.isNotEmpty) ...[
         const SizedBox(height: 8),
         Container(
@@ -1319,7 +1320,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
           _priceRow(Icons.timelapse_outlined, 'hoursLogged_worked'.tr(),
               '${log.hours?.toStringAsFixed(1) ?? '?'} h'),
           _priceRow(Icons.payments_outlined, 'hoursLogged_total'.tr(),
-              '${log.total?.toStringAsFixed(2) ?? '?'} €', bold: true),
+              '${log.total?.toStringAsFixed(2) ?? '?'} ${o.currencySymbol}', bold: true),
           if (log.craftsmanNote != null && log.craftsmanNote!.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -1833,10 +1834,10 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                     fontWeight: FontWeight.bold, fontSize: 18)),
             const SizedBox(height: 8),
             Text(
-              'acceptInsist_desc'.tr(namedArgs: {
+              Markets.cur('acceptInsist_desc'.tr(namedArgs: {
                 'hours': o.loggedHours?.toStringAsFixed(1) ?? '?',
                 'total': o.calculatedTotal?.toStringAsFixed(2) ?? '?',
-              }),
+              }), o.currency),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13,
                   color: Colors.grey.shade600, height: 1.5)),
@@ -1888,9 +1889,9 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
         content: Text(!o.depositPaid
             ? 'order_cancel_desc'.tr()
             : o.hasMaterialProof
-                ? 'order_cancel_customer_proof_desc'.tr(namedArgs: {
+                ? Markets.cur('order_cancel_customer_proof_desc'.tr(namedArgs: {
                     'amount': (o.materialProofAmount > o.depositGross
-                        ? o.depositGross : o.materialProofAmount).toStringAsFixed(2)})
+                        ? o.depositGross : o.materialProofAmount).toStringAsFixed(2)}), o.currency)
                 : 'order_cancel_customer_paid_desc'.tr()),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false),

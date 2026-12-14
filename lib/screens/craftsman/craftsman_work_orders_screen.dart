@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../utils/markets.dart'; // v195zh
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -412,8 +413,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                             color: Colors.green.shade700,
                             fontWeight: FontWeight.w600)),
                     Text(
-                      'workOrders_logged_hours_detail'.tr(namedArgs: {'hours': o.loggedHours!.toStringAsFixed(1), 'rate': o.netHourlyRate?.toStringAsFixed(0) ?? '?', 'total': (o.netTotal?.toStringAsFixed(2) ?? '?') +
-                          (o.isCommission && o.workVatPercent > 0 ? ' ${'quote_without_vat'.tr()}' : '')}),
+                      Markets.cur('workOrders_logged_hours_detail'.tr(namedArgs: {'hours': o.loggedHours!.toStringAsFixed(1), 'rate': o.netHourlyRate?.toStringAsFixed(0) ?? '?', 'total': (o.netTotal?.toStringAsFixed(2) ?? '?') +
+                          (o.isCommission && o.workVatPercent > 0 ? ' ${'quote_without_vat'.tr()}' : '')}), o.currency),
                       style: TextStyle(fontSize: 13,
                           color: Colors.green.shade800,
                           fontWeight: FontWeight.bold)),
@@ -475,8 +476,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               icon: Icons.hourglass_top_rounded,
               color: Colors.orange,
               title: 'order_wait_deposit_title'.tr(),
-              text: 'order_wait_deposit_desc'.tr(namedArgs: {
-                'deposit': o.depositGross.toStringAsFixed(2)}),
+              text: Markets.cur('order_wait_deposit_desc'.tr(namedArgs: {
+                'deposit': o.depositGross.toStringAsFixed(2)}), o.currency),
               showSupport: false),
             const SizedBox(height: 8),
             _outlineBtn(
@@ -709,7 +710,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                   style: TextStyle(fontWeight: FontWeight.bold,
                       fontSize: 14, color: Colors.green.shade800)),
               Text(
-                'workOrders_paid_reward'.tr(args: [o.netTotal?.toStringAsFixed(2) ?? '?']),
+                Markets.cur('workOrders_paid_reward'.tr(args: [o.netTotal?.toStringAsFixed(2) ?? '?']), o.currency),
                 style: TextStyle(fontSize: 12,
                     color: Colors.green.shade700)),
             ])),
@@ -742,8 +743,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           icon: Icons.hourglass_top_rounded,
           color: Colors.orange,
           title: 'order_wait_deposit_title'.tr(),
-          text: 'order_wait_deposit_desc'.tr(namedArgs: {
-            'deposit': o.depositGross.toStringAsFixed(2)})));
+          text: Markets.cur('order_wait_deposit_desc'.tr(namedArgs: {
+            'deposit': o.depositGross.toStringAsFixed(2)}), o.currency)));
     }
     if (!o.depositPaid) return const SizedBox.shrink();
     if (o.hasMaterialProof) {
@@ -754,8 +755,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
             icon: Icons.receipt_long_outlined,
             color: Colors.green,
             title: 'order_material_proof_title'.tr(),
-            text: 'order_material_proof_cr_desc'.tr(namedArgs: {
-              'amount': o.materialProofAmount.toStringAsFixed(2)})),
+            text: Markets.cur('order_material_proof_cr_desc'.tr(namedArgs: {
+              'amount': o.materialProofAmount.toStringAsFixed(2)}), o.currency)),
           const SizedBox(height: 8),
           Row(children: [
             if (o.materialProofUrl != null)
@@ -779,8 +780,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           icon: Icons.shopping_cart_outlined,
           color: _kPrimary,
           title: 'order_material_buy_title'.tr(),
-          text: 'order_material_buy_desc'.tr(namedArgs: {
-            'deposit': o.depositGross.toStringAsFixed(2)})),
+          text: Markets.cur('order_material_buy_desc'.tr(namedArgs: {
+            'deposit': o.depositGross.toStringAsFixed(2)}), o.currency)),
         const SizedBox(height: 8),
         _primaryBtn(
           label: 'order_material_upload_btn'.tr(),
@@ -863,8 +864,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               Text('order_material_upload_title'.tr(),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
-              Text('order_material_upload_desc'.tr(namedArgs: {
-                    'deposit': o.depositGross.toStringAsFixed(2)}),
+              Text(Markets.cur('order_material_upload_desc'.tr(namedArgs: {
+                    'deposit': o.depositGross.toStringAsFixed(2)}), o.currency),
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.4)),
               const SizedBox(height: 14),
               TextField(
@@ -872,7 +873,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: 'order_material_amount_label'.tr(),
-                  suffixText: '€',
+                  suffixText: o.currencySymbol,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
               const SizedBox(height: 12),
               Row(children: [
@@ -921,8 +922,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
       'paid' => 'order_deposit_paid'.tr(),
       'refunded' => 'order_deposit_refunded'.tr(),
       'kept' => 'order_deposit_kept'.tr(),
-      'partially_kept' => 'order_deposit_partial_short'.tr(namedArgs: {
-        'kept': o.depositKeptAmount.toStringAsFixed(2)}),
+      'partially_kept' => Markets.cur('order_deposit_partial_short'.tr(namedArgs: {
+        'kept': o.depositKeptAmount.toStringAsFixed(2)}), o.currency),
       'refund_pending_decision' => 'order_deposit_decide'.tr(),
       _ => null,
     };
@@ -1108,7 +1109,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
     try {
       final p = await WorkOrderService.feePreview(o.id);
       if (p.fee > 0) {
-        final sym = p.currency == 'EUR' ? '€' : p.currency;
+        final sym = Markets.symbolOfCurrency(p.currency); // v195zh
         final amount = p.payByCard ? p.gross : p.fee;
         final txt = '${amount.toStringAsFixed(2)} $sym';
         final ok = await showDialog<bool>(
@@ -1340,8 +1341,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           icon: Icons.savings_outlined,
           color: Colors.orange,
           title: 'order_deposit_decide_title'.tr(),
-          text: 'order_deposit_decide_desc'.tr(namedArgs: {
-            'deposit': o.depositGross.toStringAsFixed(2)})),
+          text: Markets.cur('order_deposit_decide_desc'.tr(namedArgs: {
+            'deposit': o.depositGross.toStringAsFixed(2)}), o.currency)),
         const SizedBox(height: 10),
         _primaryBtn(
           label: 'order_deposit_refund_btn'.tr(),
@@ -1360,9 +1361,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
     final text = switch (o.depositStatus) {
       'refunded' => 'order_deposit_refunded_info'.tr(),
       'kept' => 'order_deposit_kept_info'.tr(),
-      'partially_kept' => 'order_deposit_partial_info'.tr(namedArgs: {
+      'partially_kept' => Markets.cur('order_deposit_partial_info'.tr(namedArgs: {
         'kept': o.depositKeptAmount.toStringAsFixed(2),
-        'refund': o.depositRefundAmount.toStringAsFixed(2)}),
+        'refund': o.depositRefundAmount.toStringAsFixed(2)}), o.currency),
       'refund_failed' => 'order_deposit_failed_info'.tr(),
       _ => null,
     };
@@ -1700,10 +1701,10 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                     Text('workOrders_hours_label'.tr(namedArgs: {'hours': hours.toStringAsFixed(1)}),
                         style: const TextStyle(color: Colors.white70,
                             fontSize: 14)),
-                    Text('${(hours * rate).toStringAsFixed(2)} €',
+                    Text('${(hours * rate).toStringAsFixed(2)} ${o.currencySymbol}',
                         style: const TextStyle(color: Colors.white,
                             fontSize: 32, fontWeight: FontWeight.bold)),
-                    Text('${rate.toStringAsFixed(0)} €/hod',
+                    Text('${rate.toStringAsFixed(0)} ${o.currencySymbol}/h',
                         style: const TextStyle(color: Colors.white54,
                             fontSize: 12)),
                   ])),
@@ -1817,9 +1818,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                       style: TextStyle(fontSize: 12,
                           color: Colors.grey.shade500)),
                   Text(
-                    'workOrders_hours_reward'.tr(args: [
+                    Markets.cur('workOrders_hours_reward'.tr(args: [
                       log.hours?.toStringAsFixed(1) ?? '?',
-                      netTotal?.toStringAsFixed(2) ?? '?']),
+                      netTotal?.toStringAsFixed(2) ?? '?']), o.currency),
                     style: const TextStyle(fontSize: 18,
                         fontWeight: FontWeight.bold, color: _kPrimary)),
                 ])),
@@ -1947,10 +1948,10 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                     Text('workOrders_hours_label'.tr(namedArgs: {'hours': hours.toStringAsFixed(1)}),
                         style: const TextStyle(color: Colors.white70,
                             fontSize: 14)),
-                    Text('${(hours * rate).toStringAsFixed(2)} €',
+                    Text('${(hours * rate).toStringAsFixed(2)} ${o.currencySymbol}',
                         style: const TextStyle(color: Colors.white,
                             fontSize: 32, fontWeight: FontWeight.bold)),
-                    Text('${rate.toStringAsFixed(0)} €/hod',
+                    Text('${rate.toStringAsFixed(0)} ${o.currencySymbol}/h',
                         style: const TextStyle(color: Colors.white54,
                             fontSize: 12)),
                   ])),
@@ -2057,9 +2058,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                       style: TextStyle(fontSize: 12,
                           color: Colors.grey.shade500)),
                   Text(
-                    'workOrders_hours_reward'.tr(args: [
+                    Markets.cur('workOrders_hours_reward'.tr(args: [
                       o.loggedHours?.toStringAsFixed(1) ?? '?',
-                      o.netTotal?.toStringAsFixed(2) ?? '?']),
+                      o.netTotal?.toStringAsFixed(2) ?? '?']), o.currency),
                     style: const TextStyle(fontSize: 18,
                         fontWeight: FontWeight.bold, color: _kPrimary)),
                 ])),

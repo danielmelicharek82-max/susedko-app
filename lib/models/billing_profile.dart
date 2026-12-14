@@ -38,6 +38,12 @@ class BillingProfile {
   final bool selfBillingConsent; // len remeselník
   final DateTime? selfBillingConsentAt;
   final String? selfBillingConsentVersion;
+  // v195zd: súkromná osoba v CZ / PL – daňové ID, dátum narodenia (rrrr-mm-dd) a čestné vyhlásenia (DAC7)
+  final String taxId;
+  final String birthDate;
+  final bool privateDeclaration;
+  final bool privateNoBusiness60m; // PL: v posledných 60 mesiacoch bez podnikania
+  final DateTime? privateDeclarationAt;
 
   const BillingProfile({
     required this.role,
@@ -63,9 +69,53 @@ class BillingProfile {
     this.selfBillingConsent = false,
     this.selfBillingConsentAt,
     this.selfBillingConsentVersion,
+    this.taxId = '',
+    this.birthDate = '',
+    this.privateDeclaration = false,
+    this.privateNoBusiness60m = false,
+    this.privateDeclarationAt,
   });
 
   static bool _ok(String s) => s.trim().isNotEmpty;
+
+  /// v195zd: verzia znenia čestného vyhlásenia súkromnej osoby (uloží sa ako dôkaz).
+  static const String privateDeclVersion = 'v1';
+
+  /// Krajiny, kde súkromná osoba dáva daňové ID, dátum narodenia a čestné vyhlásenia.
+  static bool privateDeclarationRequired(String countryCode) => countryCode == 'CZ' || countryCode == 'PL';
+
+  /// 'dd.mm.rrrr' alebo 'rrrr-mm-dd' → 'rrrr-mm-dd'; null, ak je neplatný dátum alebo osoba nie je plnoletá.
+  static String? parseBirthDate(String s) {
+    final t = s.trim();
+    final m1 = RegExp(r'^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$').firstMatch(t);
+    final m2 = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(t);
+    final int y, mo, d;
+    if (m1 != null) {
+      d = int.parse(m1.group(1)!);
+      mo = int.parse(m1.group(2)!);
+      y = int.parse(m1.group(3)!);
+    } else if (m2 != null) {
+      y = int.parse(m2.group(1)!);
+      mo = int.parse(m2.group(2)!);
+      d = int.parse(m2.group(3)!);
+    } else {
+      return null;
+    }
+    final dt = DateTime(y, mo, d);
+    if (dt.year != y || dt.month != mo || dt.day != d) return null;
+    final now = DateTime.now();
+    var age = now.year - y;
+    if (now.month < mo || (now.month == mo && now.day < d)) age--;
+    if (age < 18 || age > 110) return null;
+    return '${y.toString().padLeft(4, '0')}-${mo.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+  }
+
+  /// 'rrrr-mm-dd' → 'dd.mm.rrrr' (pre zobrazenie vo formulári).
+  static String birthDateForDisplay(String iso) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(iso.trim());
+    if (m == null) return iso;
+    return '${m.group(3)}.${m.group(2)}.${m.group(1)}';
+  }
 
   /// Sú údaje kompletné pre danú rolu? ([forRole] je rola, v ktorej ich
   /// práve potrebujeme — remeselník v zákazníckom režime sa posudzuje ako
@@ -103,6 +153,13 @@ class BillingProfile {
         if (providerType != 'private' && !selfBillingConsent) return false;
       }
     }
+    // v195zd: súkromná osoba v CZ / PL – daňové ID, dátum narodenia a čestné vyhlásenia (DAC7)
+    if (forRole == 'craftsman' && providerType == 'private' && privateDeclarationRequired(countryCode)) {
+      if (taxId.trim().length < 5) return false;
+      if (parseBirthDate(birthDate) == null) return false;
+      if (!privateDeclaration) return false;
+      if (countryCode == 'PL' && !privateNoBusiness60m) return false;
+    }
     return true;
   }
 
@@ -129,6 +186,19 @@ class BillingProfile {
         'payRouting': payRouting,
         'payAccount': payAccount,
         'selfBillingConsent': selfBillingConsent,
+        // v195zd: len pri súkromnej osobe (inak sa polia neposielajú)
+        if (providerType == 'private') ...{
+          'taxId': taxId,
+          'birthDate': birthDate,
+          'privateDeclaration': privateDeclaration,
+          'privateNoBusiness60m': privateNoBusiness60m,
+          'privateDeclarationVersion': privateDeclaration ? privateDeclVersion : '',
+          'privateDeclarationAt': privateDeclaration
+              ? (privateDeclarationAt != null
+                  ? Timestamp.fromDate(privateDeclarationAt!)
+                  : FieldValue.serverTimestamp())
+              : null,
+        },
       };
 
   static String _s(Object? v) => (v ?? '').toString();
@@ -160,6 +230,13 @@ class BillingProfile {
           ? (m['selfBillingConsentAt'] as Timestamp).toDate()
           : null,
       selfBillingConsentVersion: m['selfBillingConsentVersion'] as String?,
+      taxId: _s(m['taxId']),
+      birthDate: _s(m['birthDate']),
+      privateDeclaration: m['privateDeclaration'] == true,
+      privateNoBusiness60m: m['privateNoBusiness60m'] == true,
+      privateDeclarationAt: m['privateDeclarationAt'] is Timestamp
+          ? (m['privateDeclarationAt'] as Timestamp).toDate()
+          : null,
     );
   }
 }

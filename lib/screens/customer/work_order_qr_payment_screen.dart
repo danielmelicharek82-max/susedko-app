@@ -74,7 +74,7 @@ class _WorkOrderQrPaymentScreenState
           .httpsCallable('createCheckoutSession')
           .call({
         'amount': (total * 100).round(),
-        'currency': 'eur',
+        'currency': widget.order.currency.toLowerCase(), // v195zh
         'workOrderId': widget.order.id,
         'customerId': user.uid,
         'craftsmanId': widget.order.craftsmanId,
@@ -182,7 +182,7 @@ class _WorkOrderQrPaymentScreenState
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
-        title: const Text('QR platba',
+        title: Text('payWithQr'.tr(),
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         backgroundColor: _kPrimary,
         foregroundColor: Colors.white,
@@ -207,11 +207,11 @@ class _WorkOrderQrPaymentScreenState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_error ?? 'Chyba'),
+              Text(_error ?? 'error'.tr()),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _createCheckoutLink,
-                child: const Text('Skúsiť znova'),
+                child: Text('retryBtn'.tr()),
               )
             ],
           ),
@@ -238,11 +238,11 @@ class _WorkOrderQrPaymentScreenState
                   end: Alignment.bottomRight),
               borderRadius: BorderRadius.circular(20)),
             child: Column(children: [
-              Text('Suma na zaplatenie',
+              Text('amountToPay'.tr(),
                   style: TextStyle(color: Colors.white.withOpacity(0.8),
                       fontSize: 13)),
               const SizedBox(height: 4),
-              Text('${total.toStringAsFixed(2)} €',
+              Text('${total.toStringAsFixed(2)} ${widget.order.currencySymbol}',
                   style: const TextStyle(color: Colors.white,
                       fontSize: 36, fontWeight: FontWeight.bold)),
               Text(craftsmanName,
@@ -277,7 +277,7 @@ class _WorkOrderQrPaymentScreenState
 
                       Flexible(
                         child: Text(
-                          'Naskenuj QR kód bankou alebo Google Lens',
+                          'qr_scan_hint'.tr(),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                         ),
@@ -296,7 +296,7 @@ class _WorkOrderQrPaymentScreenState
               Expanded(
                 child: OutlinedButton(
                   onPressed: _openInBrowser,
-                  child: const Text('Otvoriť v prehliadači'),
+                  child: Text('openInBrowser'.tr()),
                 ),
               ),
             ],

@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
 import 'craftsman_interests_list.dart';
+import '../../widgets/request_facts.dart'; // v195y
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -29,7 +30,9 @@ const _kBg      = Color(0xFFF0F4FF);
 class OpenRequestsScreen extends StatefulWidget {
   /// true = bez vlastnej hlavičky (vnútri CraftsmanRequestsHub)
   final bool embedded;
-  const OpenRequestsScreen({super.key, this.embedded = false});
+  /// v195z: true = len cielené dopyty (určené priamo mne, čakajú na cenovú ponuku)
+  final bool targeted;
+  const OpenRequestsScreen({super.key, this.embedded = false, this.targeted = false});
   @override
   State<OpenRequestsScreen> createState() => _OpenRequestsScreenState();
 }
@@ -316,6 +319,42 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('${'error'.tr()}: $e'),
+          backgroundColor: Colors.red));
+    }
+  }
+
+  // v195za: odmietnutie cieleného dopytu (zákazník dostane upozornenie)
+  Future<void> _declineTargeted(ServiceRequest r) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('targetedDeclineTitle'.tr()),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('targetedDeclineConfirm'.tr()),
+          const SizedBox(height: 12),
+          TextField(controller: reason, maxLength: 200, maxLines: 2,
+              decoration: InputDecoration(
+                  hintText: 'targetedDeclineReasonHint'.tr(),
+                  border: const OutlineInputBorder())),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('targetedDeclineBtn'.tr(),
+                  style: const TextStyle(color: Colors.red))),
+        ]));
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ServiceRequestService.declineTargeted(r.id, reason: reason.text);
+      messenger.showSnackBar(SnackBar(
+          content: Text('targetedDeclineSnack'.tr()),
+          backgroundColor: Colors.green));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.red));
     }
   }
@@ -833,7 +872,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                 ? _buildNoProfessions()
                 : StreamBuilder<List<ServiceRequest>>(
                     stream: ServiceRequestService
-                        .watchOpenRequests(_myProfessions),
+                        .watchOpenRequests(_myProfessions, mode: widget.targeted ? 1 : 0), // v195z
                     builder: (ctx, snap) {
                       if (snap.connectionState ==
                           ConnectionState.waiting) {
@@ -860,7 +899,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       : _myProfessions.isEmpty
           ? _buildNoProfessions()
           : StreamBuilder<List<ServiceRequest>>(
-              stream: ServiceRequestService.watchOpenRequests(_myProfessions),
+              stream: ServiceRequestService.watchOpenRequests(_myProfessions, mode: widget.targeted ? 1 : 0), // v195z
               builder: (ctx, snap) {
                 if (snap.connectionState == ConnectionState.waiting) {
                   return const Center(
@@ -898,7 +937,32 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                 color: Colors.grey.shade500, height: 1.5)),
       ])));
 
-  Widget _buildEmpty() => SingleChildScrollView(
+  Widget _buildEmpty() => widget.targeted ? _buildTargetedEmpty() : _buildOpenEmpty(); // v195z
+
+  Widget _buildTargetedEmpty() => SingleChildScrollView(
+    padding: const EdgeInsets.all(32),
+    child: Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: _kPrimary.withOpacity(0.07),
+            shape: BoxShape.circle),
+          child: Icon(Icons.request_quote_outlined,
+              size: 48, color: _kPrimary.withOpacity(0.4))),
+        const SizedBox(height: 16),
+        Text('targetedEmpty'.tr(),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.bold,
+                fontSize: 16, color: Color(0xFF1E293B))),
+        const SizedBox(height: 6),
+        Text('targetedEmptyDesc'.tr(),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13,
+                color: Colors.grey.shade500, height: 1.5)),
+      ])));
+
+  Widget _buildOpenEmpty() => SingleChildScrollView(
     padding: const EdgeInsets.all(32),
     child: Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1007,17 +1071,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200)),
-              child: Text(r.description,
-                  style: TextStyle(fontSize: 13,
-                      color: Colors.grey.shade700, height: 1.4),
-                  maxLines: 3, overflow: TextOverflow.ellipsis)),
+            RequestFacts(description: r.description), // v195y
             const SizedBox(height: 10),
 
             if (r.address != null)
@@ -1224,6 +1278,26 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13)),
                         ]))),
+              if (widget.targeted) ...[ // v195za
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () => _declineTargeted(r),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.red.shade200)),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(Icons.close_rounded, size: 15, color: Colors.red.shade400),
+                      const SizedBox(width: 6),
+                      Text('targetedDeclineBtn'.tr(),
+                          style: TextStyle(fontSize: 12,
+                              color: Colors.red.shade400,
+                              fontWeight: FontWeight.w600)),
+                    ]))),
+              ],
             ]),
             const SizedBox(height: 16),
           ])),
@@ -1499,20 +1573,25 @@ class _QuoteSheetState extends State<_QuoteSheet> {
                 style: TextStyle(fontSize: 13,
                     color: Colors.grey.shade500, height: 1.5)),
             const SizedBox(height: 16),
+            RequestFacts( // v195y: prehľad dopytu priamo pri písaní ponuky
+              description: widget.request.description,
+              maxLines: 4,
+              onlyIfFacts: true,
+              margin: const EdgeInsets.only(bottom: 12)),
 
             TextFormField(
               controller: _labor,
               keyboardType: numKb,
               onChanged: (_) => setState(() {}),
               validator: (v) => _numValidator(v, required: true),
-              decoration: _dec((_goods ? (_rent ? 'quote_rent_price' : 'quote_goods_price') : (_ride ? 'quote_ride_price' : 'quote_labor')).tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_price' : 'quote_goods_price') : (_ride ? 'quote_ride_price' : 'quote_labor')).tr().replaceAll('€', widget.request.currencySymbol))), // v195zb: mena trhu dopytu
             const SizedBox(height: 12),
             TextFormField(
               controller: _material,
               keyboardType: numKb,
               onChanged: (_) => setState(() {}),
               validator: _numValidator,
-              decoration: _dec((_goods ? (_rent ? 'quote_rent_extra' : 'quote_postage') : (_ride ? 'quote_ride_extra' : 'quote_material')).tr())),
+              decoration: _dec((_goods ? (_rent ? 'quote_rent_extra' : 'quote_postage') : (_ride ? 'quote_ride_extra' : 'quote_material')).tr().replaceAll('€', widget.request.currencySymbol))), // v195zb
             const SizedBox(height: 12),
             TextFormField(
               controller: _materialNote,

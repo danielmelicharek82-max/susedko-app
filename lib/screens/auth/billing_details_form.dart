@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../../models/billing_profile.dart';
 import '../../utils/billing_validators.dart';
+import '../../utils/provider_policy.dart'; // v195zd
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -27,6 +28,8 @@ class BillingFormController {
   final TextEditingController payHandle = TextEditingController(); // v185
   final TextEditingController payRouting = TextEditingController();
   final TextEditingController payAccount = TextEditingController();
+  final TextEditingController taxId = TextEditingController(); // v195zd
+  final TextEditingController birthDate = TextEditingController();
   final GlobalKey<FormState> formKey = GlobalKey<FormState>();
 
   String country = 'Slovakia';
@@ -37,6 +40,9 @@ class BillingFormController {
   bool vatPayer = false;
   bool selfBillingConsent = false;
   String payMethod = ''; // v185: US/CA zelle | interac | ach | check | cash
+  bool privateDeclaration = false; // v195zd: čestné vyhlásenie súkromnej osoby (CZ / PL)
+  bool privateNoBusiness60m = false; // PL: 60 mesiacov bez podnikania
+  DateTime? privateDeclarationAt;
 
   /// Spustí validáciu všetkých polí formulára (zobrazí chyby pri poliach).
   bool validate() => formKey.currentState?.validate() ?? false;
@@ -61,6 +67,11 @@ class BillingFormController {
     payRouting.text = p.payRouting;
     payAccount.text = p.payAccount;
     selfBillingConsent = p.selfBillingConsent;
+    taxId.text = p.taxId; // v195zd
+    birthDate.text = BillingProfile.birthDateForDisplay(p.birthDate);
+    privateDeclaration = p.privateDeclaration;
+    privateNoBusiness60m = p.privateNoBusiness60m;
+    privateDeclarationAt = p.privateDeclarationAt;
   }
 
   /// Zloží profil z polí formulára. V registrácii (kde adresu drží rodič)
@@ -103,6 +114,11 @@ class BillingFormController {
       payRouting: isCraftsman && payMethod == 'ach' ? payRouting.text.replaceAll(RegExp(r'\s+'), '') : '',
       payAccount: isCraftsman && payMethod == 'ach' ? payAccount.text.replaceAll(RegExp(r'\s+'), '') : '',
       selfBillingConsent: isCraftsman && !isPrivate ? selfBillingConsent : false,
+      taxId: isPrivate ? taxId.text.trim() : '', // v195zd
+      birthDate: isPrivate ? (BillingProfile.parseBirthDate(birthDate.text) ?? '') : '',
+      privateDeclaration: isPrivate && privateDeclaration,
+      privateNoBusiness60m: isPrivate && privateNoBusiness60m,
+      privateDeclarationAt: isPrivate && privateDeclaration ? privateDeclarationAt : null,
     );
   }
 
@@ -119,6 +135,8 @@ class BillingFormController {
     payHandle.dispose();
     payRouting.dispose();
     payAccount.dispose();
+    taxId.dispose(); // v195zd
+    birthDate.dispose();
   }
 }
 
@@ -161,6 +179,100 @@ class BillingDetailsForm extends StatefulWidget {
 
 class _BillingDetailsFormState extends State<BillingDetailsForm> {
   BillingFormController get _c => widget.controller;
+
+  // v195zd: nastavenie súkromných osôb (povolené krajiny) z config/pricing
+  PrivateConfig _cfg = const PrivateConfig();
+  bool _cfgLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.role == 'craftsman') {
+      PrivateConfig.load().then((c) {
+        if (mounted) setState(() { _cfg = c; _cfgLoaded = true; });
+      });
+    }
+  }
+
+  /// Je voľba "súkromná osoba" povolená v krajine zvolenej vo formulári?
+  bool get _privOkHere =>
+      (widget.allowPrivate || _cfg.enabled) && privateMarketEnabled(_cfg.markets, _c.countryCode);
+
+  String _privateHint() {
+    final k = 'provider_private_hint_${_c.countryCode}';
+    final t = k.tr();
+    return t == k ? 'provider_private_hint'.tr() : t;
+  }
+
+  Widget _declBox(bool value, void Function(bool) set, String text) {
+    return FormField<bool>(
+      initialValue: value,
+      validator: (_) => value ? null : 'billing_consent_required'.tr(),
+      builder: (state) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: _kPrimary,
+            value: value,
+            onChanged: (v) {
+              setState(() => set(v ?? false));
+              state.didChange(v);
+            },
+            title: Text(text, style: const TextStyle(fontSize: 13, height: 1.4)),
+          ),
+          if (state.hasError)
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Text(state.errorText ?? '',
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Súkromná osoba: upozornenie na nepovolenú krajinu + (CZ / PL) daňové ID, dátum narodenia a čestné vyhlásenia.
+  List<Widget> _privateExtras() {
+    if (!_isPrivate) return const <Widget>[];
+    final cc = _c.countryCode;
+    final blocked = _cfgLoaded && !_privOkHere;
+    final needDecl = BillingProfile.privateDeclarationRequired(cc);
+    return <Widget>[
+      FormField<bool>(
+        validator: (_) => blocked ? 'private_market_not_enabled'.tr() : null,
+        builder: (state) => blocked
+            ? Container(
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.orange.shade200)),
+                child: Text('private_market_not_enabled'.tr(),
+                    style: TextStyle(fontSize: 12.5, color: Colors.orange.shade900, height: 1.35)))
+            : const SizedBox.shrink(),
+      ),
+      if (needDecl) ...[
+        const SizedBox(height: 12),
+        _field(_c.taxId, 'private_tax_id'.tr(), Icons.badge_outlined,
+            validator: (v) => (v == null || v.trim().length < 5) ? 'billing_err_required'.tr() : null),
+        _field(_c.birthDate, 'private_birth_date'.tr(), Icons.cake_outlined,
+            keyboardType: TextInputType.datetime,
+            validator: (v) => BillingProfile.parseBirthDate(v ?? '') == null ? 'billing_err_required'.tr() : null),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text('private_dac7_note'.tr(),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35)),
+        ),
+        _declBox(_c.privateDeclaration, (v) => _c.privateDeclaration = v,
+            cc == 'PL' ? 'private_decl_PL'.tr() : 'private_decl_CZ'.tr()),
+        if (cc == 'PL')
+          _declBox(_c.privateNoBusiness60m, (v) => _c.privateNoBusiness60m = v, 'private_decl_pl_60m'.tr()),
+      ],
+    ];
+  }
   bool get _isCraftsman => widget.role == 'craftsman';
   bool get _isPrivate => _isCraftsman && _c.providerType == 'private';
 
@@ -310,7 +422,7 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               for (final t in [
                 'company',
                 'sole_trader',
-                if (widget.allowPrivate || _c.providerType == 'private') 'private',
+                if (_privOkHere || _c.providerType == 'private') 'private', // v195zd
               ])
                 ChoiceChip(
                   label: Text('provider_$t'.tr()),
@@ -325,10 +437,11 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
             if (_isPrivate)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text('provider_private_hint'.tr(),
+                child: Text(_privateHint(), // v195zd
                     style: TextStyle(
                         fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
               ),
+            ..._privateExtras(), // v195zd
             const SizedBox(height: 14),
           ],
 
@@ -502,6 +615,9 @@ String _vatExample(String c) {
     case 'PL': return 'PL1234567890';
     case 'HU': return 'HU12345678';
     case 'ES': return 'ESX1234567X';
+    case 'GB': return 'GB123456789'; // v195zf
+    case 'FR': return 'FR12345678901'; // v195zf
+    case 'CH': return 'CHE123456789MWST'; // v195zf
     default: return 'SK1234567890';
   }
 }

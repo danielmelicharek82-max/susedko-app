@@ -14,6 +14,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../../utils/markets.dart'; // v195zh
 import 'package:intl/intl.dart';
 import '../../models/work_order.dart';
 import '../../services/work_order_service.dart';
@@ -87,7 +88,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
           .httpsCallable('createPaymentIntent')
           .call({
         'amount':   (total * 100).round(),
-        'currency': 'eur',
+        'currency': widget.order.currency.toLowerCase(), // v195zh
         'metadata': {
           'type':        'work_order_payment',
           'workOrderId': widget.order.id,
@@ -117,7 +118,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
             style: ThemeMode.system,
             googlePay: PaymentSheetGooglePay(
               merchantCountryCode: 'SK',
-              currencyCode: 'eur',
+              currencyCode: widget.order.currency.toLowerCase(), // v195zh
               testEnv: _kGooglePayTestEnv),
             billingDetailsCollectionConfiguration:
                 const BillingDetailsCollectionConfiguration(
@@ -301,27 +302,27 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                 if (o.isFixed) ...[
                   _priceRow(Icons.lock_outline_rounded,
                       'order_fixed_price'.tr(),
-                      '${(o.totalWithVat ?? 0).toStringAsFixed(2)} €'),
+                      '${(o.totalWithVat ?? 0).toStringAsFixed(2)} ${o.currencySymbol}'),
                   if (o.depositPaid) ...[
                     const SizedBox(height: 8),
                     _priceRow(Icons.savings_outlined,
                         'order_deposit_paid_row'.tr(),
-                        '− ${o.depositGross.toStringAsFixed(2)} €'),
+                        '− ${o.depositGross.toStringAsFixed(2)} ${o.currencySymbol}'),
                   ],
                   const SizedBox(height: 8),
                   _priceRow(Icons.savings_outlined,
                       _isDeposit
                           ? 'order_deposit_material'.tr()
                           : 'order_balance'.tr(),
-                      '${total.toStringAsFixed(2)} €'),
+                      '${total.toStringAsFixed(2)} ${o.currencySymbol}'),
                 ] else ...[
                 _priceRow(Icons.timelapse_outlined,
                     'hoursLogged_worked'.tr(),
                     '${o.loggedHours?.toStringAsFixed(1) ?? '?'} h'),
                 const SizedBox(height: 8),
-                _priceRow(Icons.euro_outlined,
+                _priceRow(o.currencySymbol == '€' ? Icons.euro_outlined : Icons.payments_outlined,
                     'hoursLogged_rate'.tr(),
-                    '${o.hourlyRate?.toStringAsFixed(0) ?? '?'} €/h'),
+                    '${o.hourlyRate?.toStringAsFixed(0) ?? '?'} ${o.currencySymbol}/h'),
                 ],
                 // DPH sa zobrazí len pri zákazkách, ktoré ju obsahujú
                 // (vytvorené po zavedení DPH).
@@ -329,11 +330,11 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                   const SizedBox(height: 8),
                   _priceRow(Icons.receipt_outlined,
                       'invoice_label_net'.tr(),
-                      '${(o.calculatedTotal ?? 0).toStringAsFixed(2)} €'),
+                      '${(o.calculatedTotal ?? 0).toStringAsFixed(2)} ${o.currencySymbol}'),
                   const SizedBox(height: 8),
                   _priceRow(Icons.percent_outlined,
                       'invoice_label_vat'.tr(),
-                      '${o.vatAmount.toStringAsFixed(2)} €'),
+                      '${o.vatAmount.toStringAsFixed(2)} ${o.currencySymbol}'),
                 ],
                 const SizedBox(height: 10),
                 const Divider(),
@@ -341,7 +342,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                 // ✅ Celková suma jasne viditeľná pred potvrdením
                 _priceRow(Icons.payments_outlined,
                     'paymentDue_total'.tr(),
-                    '${total.toStringAsFixed(2)} €',
+                    '${total.toStringAsFixed(2)} ${o.currencySymbol}',
                     bold: true, large: true, color: _kPrimary),
               ])),
             const SizedBox(height: 14),
@@ -426,7 +427,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                                     fontWeight: FontWeight.w500)),
                             const SizedBox(width: 8),
                             Text(
-                              '${total.toStringAsFixed(2)} €',
+                              '${total.toStringAsFixed(2)} ${o.currencySymbol}',
                               style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 14)),
@@ -437,7 +438,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                 const Expanded(child: Divider()),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('alebo',
+                  child: Text('or_divider'.tr(),
                       style: TextStyle(
                           color: Colors.grey.shade500, fontSize: 12))),
                 const Expanded(child: Divider()),
@@ -479,9 +480,9 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                   Text(
                     _paying
                         ? 'loading'.tr()
-                        : 'payBtn'.tr(namedArgs: {
+                        : Markets.cur('payBtn'.tr(namedArgs: {
                             'total': total.toStringAsFixed(2),
-                          }),
+                          }), o.currency),
                     style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.bold, fontSize: 16)),
                 ]))),
@@ -508,7 +509,7 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
                   const Icon(Icons.qr_code_rounded,
                       color: _kPrimary, size: 20),
                   const SizedBox(width: 10),
-                  Text('Zaplatiť QR kódom',
+                  Text('payWithQr'.tr(),
                       style: const TextStyle(
                           color: _kPrimary,
                           fontWeight: FontWeight.bold,
@@ -521,13 +522,13 @@ class _WorkOrderPaymentScreenState extends State<WorkOrderPaymentScreen> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(Icons.credit_card, size: 16, color: Colors.grey.shade400),
               const SizedBox(width: 4),
-              Text('Visa, Mastercard',
+              Text('paymentMethods_cards'.tr(),
                   style: TextStyle(
                       fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 12),
               Icon(Icons.lock_outline, size: 14, color: Colors.grey.shade400),
               const SizedBox(width: 4),
-              Text('Zabezpečená platba',
+              Text('securePayment'.tr(),
                   style: TextStyle(
                       fontSize: 11, color: Colors.grey.shade500)),
             ]),

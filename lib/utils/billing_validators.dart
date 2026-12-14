@@ -45,8 +45,11 @@ class BillingValidators {
     if (countryCode == 'CA') return RegExp(r'^[A-Za-z][0-9][A-Za-z] ?[0-9][A-Za-z][0-9]$').hasMatch(v);
     if (countryCode == 'DE' || countryCode == 'ES') return RegExp(r'^[0-9]{5}$').hasMatch(v);
     if (countryCode == 'AT') return RegExp(r'^[0-9]{4}$').hasMatch(v);
+    if (countryCode == 'FR') return RegExp(r'^[0-9]{5}$').hasMatch(v); // v195zf
+    if (countryCode == 'CH') return RegExp(r'^[0-9]{4}$').hasMatch(v); // v195zf
     if (countryCode == 'PL') return RegExp(r'^[0-9]{2}-[0-9]{3}$').hasMatch(v);
     if (countryCode == 'HU') return RegExp(r'^[0-9]{4}$').hasMatch(v);
+    if (countryCode == 'GB') return RegExp(r'^[A-Za-z]{1,2}[0-9][A-Za-z0-9]? ?[0-9][A-Za-z]{2}$').hasMatch(v); // v195ze
     if (countryCode == 'SK' || countryCode == 'CZ') {
       return _digits(v).length == 5 && RegExp(r'^[0-9 ]+$').hasMatch(v);
     }
@@ -58,6 +61,11 @@ class BillingValidators {
     if (countryCode == 'SK') return RegExp(r'^[0-9]{8}$').hasMatch(v);
     if (countryCode == 'CZ') return isValidCzIco(v);
     if (countryCode == 'US') return RegExp(r'^[0-9]{2}-?[0-9]{7}$').hasMatch(v); // EIN
+    // v195ze: GB – číslo firmy (Companies House: 8 číslic alebo 2 písmená + 6 číslic) alebo UTR (10 číslic); živnostník ho nemusí mať
+    if (countryCode == 'GB') return v.isEmpty || RegExp(r'^([0-9]{8}|[A-Z]{2}[0-9]{6}|[0-9]{10})$').hasMatch(v);
+    // v195zf: FR – SIREN (9 číslic) alebo SIRET (14); CH – UID (CHE-123.456.789, voliteľne s MWST/TVA/IVA)
+    if (countryCode == 'FR') return RegExp(r'^[0-9]{9}([0-9]{5})?$').hasMatch(v);
+    if (countryCode == 'CH') return RegExp(r'^(CHE)?[0-9]{9}(MWST|TVA|IVA)?$').hasMatch(v.replaceAll(RegExp(r'[.\-]'), ''));
     return v.length >= 4;
   }
 
@@ -66,6 +74,8 @@ class BillingValidators {
     if (countryCode == 'SK') return RegExp(r'^[0-9]{10}$').hasMatch(v);
     if (countryCode == 'CZ') return RegExp(r'^(CZ)?[0-9]{8,10}$').hasMatch(v);
     if (countryCode == 'US' || countryCode == 'CA') return true; // DIČ sa v USA/Kanade nepoužíva
+    if (countryCode == 'GB') return v.isEmpty || RegExp(r'^([0-9]{10}|GB[0-9]{9}|GB[0-9]{12})$').hasMatch(v); // v195ze: UTR alebo VAT
+    if (countryCode == 'FR' || countryCode == 'CH') return v.isEmpty || v.length >= 4; // v195zf: samostatné DIČ sa nevyžaduje
     return v.length >= 4;
   }
 
@@ -79,6 +89,9 @@ class BillingValidators {
     if (countryCode == 'PL') return RegExp(r'^PL[0-9]{10}$').hasMatch(v);
     if (countryCode == 'HU') return RegExp(r'^HU[0-9]{8}$').hasMatch(v);
     if (countryCode == 'ES') return RegExp(r'^ES[A-Z0-9][0-9]{7}[A-Z0-9]$').hasMatch(v);
+    if (countryCode == 'GB') return RegExp(r'^GB([0-9]{9}|[0-9]{12}|GD[0-9]{3}|HA[0-9]{3})$').hasMatch(v); // v195ze
+    if (countryCode == 'FR') return RegExp(r'^FR[A-Z0-9]{2}[0-9]{9}$').hasMatch(v); // v195zf
+    if (countryCode == 'CH') return RegExp(r'^CHE[0-9]{9}(MWST|TVA|IVA)?$').hasMatch(v); // v195zf
     return v.length >= 4;
   }
 
@@ -135,6 +148,7 @@ class BillingValidators {
 
   static String? ico(String? v, {required String countryCode}) {
     if (_naOptional(v, countryCode)) return null;
+    if (countryCode == 'GB' && (v == null || v.trim().isEmpty)) return null; // v195ze
     final e = notEmpty(v);
     if (e != null) return e;
     return isValidIco(v!, countryCode) ? null : 'billing_err_ico'.tr();
@@ -142,6 +156,8 @@ class BillingValidators {
 
   static String? dic(String? v, {required String countryCode, bool vatPayer = true}) {
     if (_naOptional(v, countryCode)) return null;
+    if (countryCode == 'GB' && (v == null || v.trim().isEmpty)) return null; // v195ze
+    if ((countryCode == 'FR' || countryCode == 'CH') && (v == null || v.trim().isEmpty)) return null; // v195zf
     if (dicOptional(countryCode, vatPayer) && (v == null || v.trim().isEmpty)) return null;
     final e = notEmpty(v);
     if (e != null) return e;

@@ -14,6 +14,11 @@ import 'dart:io';
 import 'package:homie/models/service_request.dart';
 import 'package:homie/services/service_request_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
+import 'package:homie/widgets/move_scope_picker.dart'; // v195t
+import 'package:homie/widgets/transport_details.dart'; // v195u
+import 'package:homie/widgets/work_details.dart'; // v195v
+import 'package:homie/widgets/service_details.dart'; // v195w
+import 'package:homie/widgets/extra_details.dart'; // v195x
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -234,6 +239,63 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   List<String>? _craftsmanProfs;
   DateTimeRange? _rentRange;
   DateTime? _exactAt;
+  // v195t: sťahovanie a dovoz – rozsah práce a poschodie
+  String? _moveSvc;
+  String? _moveFloor;
+  // v195u: doprava – kam, osoby, zásielka, vozidlo
+  final TripData _trip = TripData();
+  Set<String> get _tripProfs => {_selectedProfession};
+  bool get _needsTrip => tripNeeded(_tripProfs);
+  // v195v: materiál a plocha
+  final WorkData _work = WorkData();
+  bool get _needsWork => workNeeded(_tripProfs);
+  // v195w: zdravie/krása – miesto; zvieratá – druh a počet
+  final SvcData _svc = SvcData();
+  bool get _needsSvc => svcNeeded(_tripProfs);
+  // v195x: IT/web, catering/podujatia, záhradník
+  final ExtData _ext = ExtData();
+  bool get _needsExt => extNeeded(_tripProfs);
+  String _withExt(String d) {
+    if (!_needsExt) return d;
+    final l = extLine(_tripProfs, _ext);
+    final b = extStrip(d);
+    return l == null ? b : '$l\n$b';
+  }
+  String _withSvc(String d) {
+    if (!_needsSvc) return d;
+    final l = svcLine(_tripProfs, _svc);
+    final b = svcStrip(d);
+    return l == null ? b : '$l\n$b';
+  }
+  String _withWork(String d) {
+    if (!_needsWork) return d;
+    final l = workLine(_tripProfs, _work);
+    final b = workStrip(d);
+    return l == null ? b : '$l\n$b';
+  }
+  Map<String, dynamic>? get _allExtra {
+    final m = <String, dynamic>{...?_moveExtra, ...?(_needsTrip ? tripExtra(_tripProfs, _trip) : null), ...?(_needsWork ? workExtra(_tripProfs, _work) : null), ...?(_needsSvc ? svcExtra(_tripProfs, _svc) : null), ...?(_needsExt ? extExtra(_tripProfs, _ext) : null)};
+    return m.isEmpty ? null : m;
+  }
+  String _withTrip(String d) {
+    if (!_needsTrip) return d;
+    _trip.from = _addressController.text.trim(); // v195zc
+    final l = tripLine(_tripProfs, _trip);
+    final b = tripStrip(d);
+    return l == null ? b : '$l\n$b';
+  }
+  bool get _needsMove => kMoveProfs.contains(_selectedProfession);
+  bool get _moveCarryOk => _selectedProfession == kMoveCarryProf;
+  String? get _moveSvcEff => (_moveSvc == 'carry' && !_moveCarryOk) ? null : _moveSvc;
+  Map<String, dynamic>? get _moveExtra => (_needsMove && _moveSvcEff != null)
+      ? {'moveService': _moveSvcEff, if (moveNeedsFloor(_moveSvcEff) && _moveFloor != null) 'moveFloor': _moveFloor}
+      : null;
+  String _withMove(String d) {
+    if (!_needsMove) return d;
+    final l = moveLine(_moveSvcEff, _moveFloor);
+    final b = moveStrip(d);
+    return l == null ? b : '$l\n$b';
+  }
 
   // v195n: spôsob ponuky podľa tabuľky pravidiel (len pri profesiách s viac možnosťami)
   String _mode = 'h';
@@ -396,6 +458,42 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
           content: Text('exact_term_required'.tr()), backgroundColor: Colors.orange));
       return;
     }
+    if (_needsMove) { // v195t
+      if (_moveSvcEff == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('move_required'.tr()), backgroundColor: Colors.orange));
+        return;
+      }
+      if (moveNeedsFloor(_moveSvcEff) && _moveFloor == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('move_floor_required'.tr()), backgroundColor: Colors.orange));
+        return;
+      }
+    }
+    final tripErr = _needsTrip ? tripError(_tripProfs, _trip) : null; // v195u
+    if (tripErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tripErr.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    final workErr = _needsWork ? workError(_tripProfs, _work) : null; // v195v
+    if (workErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(workErr.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    final svcErr = _needsSvc ? svcError(_tripProfs, _svc) : null; // v195w
+    if (svcErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(svcErr.tr()), backgroundColor: Colors.orange));
+      return;
+    }
+    final extErr = _needsExt ? extError(_tripProfs, _ext) : null; // v195x
+    if (extErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(extErr.tr()), backgroundColor: Colors.orange));
+      return;
+    }
     if (_showModes && _modeEff == 'd' && _photos.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('req_mode_photo_required'.tr()), backgroundColor: Colors.orange));
@@ -429,7 +527,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
         customerEmail: user.email ?? '',
         profession:    _selectedProfession,
         category:      _selectedCategory,
-        description:   _withMode(_descFinal()),
+        description:   _withExt(_withSvc(_withWork(_withTrip(_withMove(_withMode(_descFinal())))))), // v195x
         address:       _addressController.text.trim().isEmpty
                            ? null : _addressController.text.trim(),
         budget:        double.tryParse(_budgetController.text.trim()),
@@ -449,9 +547,10 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
         await ServiceRequestService.submitBroadcastRequest(request,
             allowPrivate: _cPrivate,
             targetCraftsmanId: widget.craftsmanId,
-            targetCraftsmanName: widget.craftsmanName);
+            targetCraftsmanName: widget.craftsmanName,
+            extra: _allExtra); // v195u
       } else {
-        await ServiceRequestService.submitRequest(request);
+        await ServiceRequestService.submitRequest(request, extra: _allExtra); // v195u
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -621,6 +720,20 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                 const SizedBox(height: 12),
               ],
 
+              // ── Rozsah práce: sťahovanie / dovoz (v195t) ──────────────
+              if (_needsMove) ...[
+                MoveScopePicker(
+                  svc: _moveSvcEff,
+                  floor: _moveFloor,
+                  allowCarry: _moveCarryOk,
+                  onSvc: (v) => setState(() {
+                    _moveSvc = v;
+                    if (!moveNeedsFloor(v)) _moveFloor = null;
+                  }),
+                  onFloor: (v) => setState(() => _moveFloor = v)),
+                const SizedBox(height: 20),
+              ],
+
               // ── Obdobie prenájmu / presný termín (v195m) ───────────────
               if (_rent) ...[
                 _sectionTitle('rent_period'.tr(), Icons.event_outlined),
@@ -670,17 +783,56 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
               const SizedBox(height: 20),
 
               // ── Address ────────────────────────────────────────────────
-              _sectionTitle('addressOptional'.tr(), Icons.location_on_outlined),
+              _sectionTitle((_needsTrip ? tripFromLabelKey(_tripProfs) : 'addressOptional').tr(), Icons.location_on_outlined), // v195zc
               const SizedBox(height: 10),
               _inputField(
                 controller: _addressController,
                 hint: 'broadcastRequest_address_hint'.tr(),
-                icon: Icons.location_on_outlined),
+                icon: Icons.location_on_outlined,
+                validator: _needsTrip
+                    ? (v) => (v == null || v.trim().isEmpty) ? 'trip_from_required'.tr() : null
+                    : null),
               const SizedBox(height: 20),
+
+              // ── Údaje k doprave (v195u) ───────────────────────────────
+              if (_needsTrip) ...[ // v195u
+                TripDetailsPicker(
+                  profs: _tripProfs,
+                  data: _trip,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Materiál a plocha (v195v) ─────────────────────────────
+              if (_needsWork) ...[ // v195v
+                WorkDetailsPicker(
+                  profs: _tripProfs,
+                  data: _work,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Údaje k službe (v195w) ────────────────────────────────
+              if (_needsSvc) ...[ // v195w
+                SvcDetailsPicker(
+                  profs: _tripProfs,
+                  data: _svc,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
+
+              // ── Doplňujúce údaje (v195x) ──────────────────────────────
+              if (_needsExt) ...[ // v195x
+                ExtDetailsPicker(
+                  profs: _tripProfs,
+                  data: _ext,
+                  onChanged: () => setState(() {})),
+                const SizedBox(height: 20),
+              ],
 
               if (!_quoteOnly && !(_showModes && _modeEff == 'h')) ...[ // v195n: pri hodinách bez rozpočtu; v195s: ani pri cenovej ponuke
               // ── Budget ─────────────────────────────────────────────────
-              _sectionTitle('budgetEur'.tr(), Icons.euro_outlined),
+              _sectionTitle('budgetEur'.tr().replaceAll('€', Markets.of(_targeted ? _cMarket : 'SK').symbol), Icons.euro_outlined), // v195zh
               const SizedBox(height: 10),
               _inputField(
                 controller: _budgetController,

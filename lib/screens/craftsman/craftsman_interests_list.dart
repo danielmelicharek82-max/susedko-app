@@ -9,6 +9,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import '../../models/service_request.dart';
+import '../../widgets/request_facts.dart'; // v195y
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -154,17 +155,7 @@ class CraftsmanInterestsList extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200)),
-              child: Text(r.description, maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13,
-                      color: Colors.grey.shade700, height: 1.4))),
+            RequestFacts(description: r.description, maxLines: 2), // v195y
             const SizedBox(height: 8),
             Row(children: [
               Icon(Icons.calendar_today_outlined,

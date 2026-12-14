@@ -10,6 +10,7 @@
 // Ak má novú menu, doplň ju aj do `_symbols` a `_fmtSymbols`.
 
 import 'package:intl/intl.dart';
+import 'package:cloud_firestore/cloud_firestore.dart'; // v195ze
 
 class Market {
   final String code;      // 'SK' | 'CZ' | 'US' | 'DE' | 'AT' | 'ES' | 'CA' | 'PL' | 'HU'
@@ -40,14 +41,46 @@ class Markets {
       feeKey: 'inspectionFeePLN', defaultFee: 170);
   static const hu = Market('HU', 'HUF', 'Ft', 'hu_HU',
       feeKey: 'inspectionFeeHUF', defaultFee: 15000);
+  // v195ze: Spojené kráľovstvo – otvorené len ak je v config/pricing.enabledMarkets
+  static const gb = Market('GB', 'GBP', '£', 'en_GB',
+      feeKey: 'inspectionFeeGBP', defaultFee: 35);
 
-  static const all = <String, Market>{
+  // v195zf: Francúzsko (EUR) a Švajčiarsko (CHF) – otvoria sa len cez config/pricing.enabledMarkets
+  static const fr = Market('FR', 'EUR', '€', 'fr_FR');
+  static const ch = Market('CH', 'CHF', 'CHF', 'de_CH',
+      feeKey: 'inspectionFeeCHF', defaultFee: 50);
+
+  // Trhy otvorené vždy.
+  static const _base = <String, Market>{
     'SK': sk, 'CZ': cz, 'US': us, 'DE': de, 'AT': at, 'ES': es, 'CA': ca, 'PL': pl, 'HU': hu,
   };
+  // v195ze: trhy, ktoré sa otvoria až vypínačom config/pricing.enabledMarkets (pole kódov, napr. ["GB"]).
+  static const _extra = <String, Market>{'GB': gb, 'FR': fr, 'CH': ch}; // v195zf
+  static Set<String> _enabled = <String>{};
+  static DateTime? _cfgAt;
+
+  /// Všetky aktuálne otvorené trhy (základné + zapnuté v config/pricing.enabledMarkets).
+  static Map<String, Market> get all => _enabled.isEmpty
+      ? _base
+      : <String, Market>{..._base, for (final c in _enabled) if (_extra.containsKey(c)) c: _extra[c]!};
+
+  /// Načíta config/pricing.enabledMarkets (cache 5 minút). Pri chybe ostáva posledná známa hodnota.
+  static Future<void> loadConfig({bool force = false}) async {
+    final at = _cfgAt;
+    if (!force && at != null && DateTime.now().difference(at).inMinutes < 5) return;
+    try {
+      final d = await FirebaseFirestore.instance.collection('config').doc('pricing').get();
+      final v = d.data()?['enabledMarkets'];
+      _enabled = v is List
+          ? v.map((e) => e.toString().trim().toUpperCase()).where((c) => _extra.containsKey(c)).toSet()
+          : <String>{};
+      _cfgAt = DateTime.now();
+    } catch (_) {}
+  }
 
   // Symbol podľa kódu meny (pre zákazky, ktoré nesú `currency`).
   static const _symbols = <String, String>{
-    'EUR': '€', 'CZK': 'Kč', 'USD': 'USD', 'CAD': 'CAD', 'PLN': 'zł', 'HUF': 'Ft',
+    'EUR': '€', 'CZK': 'Kč', 'USD': 'USD', 'CAD': 'CAD', 'PLN': 'zł', 'HUF': 'Ft', 'GBP': '£', 'CHF': 'CHF', // v195zf
   };
   // Symbol pri formátovaní sumy pred číslom (NumberFormat.currency).
   static const _fmtSymbols = <String, String>{'USD': '\$', 'CAD': 'CA\$'};
@@ -68,6 +101,16 @@ class Markets {
   /// Symbol meny: 'EUR' → '€', 'CZK' → 'Kč', 'USD' → 'USD', 'CAD' → 'CAD'.
   static String symbolOfCurrency(String? currency) =>
       _symbols[currencyOrEur(currency)]!;
+
+  /// v195zh: v preloženom texte vymení € za symbol meny (EUR ostáva nezmenené).
+  static String cur(String s, [String? currency]) {
+    final sym = symbolOfCurrency(currency);
+    return sym == '€' ? s : s.replaceAll('€', sym);
+  }
+
+  /// v195zh: suma so symbolom meny, napr. "12.50 CHF".
+  static String money(double? amount, [String? currency, int digits = 2]) =>
+      '${amount?.toStringAsFixed(digits) ?? '?'} ${symbolOfCurrency(currency)}';
 
   /// Suma s menou trhu: "1 234,50 €" / "25 000 Kč".
   /// CZK sa zobrazuje bez haliérov, ak je suma celé číslo.

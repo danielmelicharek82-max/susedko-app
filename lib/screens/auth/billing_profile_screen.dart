@@ -86,7 +86,7 @@ class BillingProfileScreen extends StatefulWidget {
 
 class _BillingProfileScreenState extends State<BillingProfileScreen> {
   final BillingFormController _c = BillingFormController();
-  late final List<String> _countryNames;
+  late List<String> _countryNames; // v195ze: obnoví sa po načítaní config
   BillingProfile? _previous;
   bool _loading = true;
   bool _saving = false;
@@ -96,6 +96,9 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
   void initState() {
     super.initState();
     _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()); // v180
+    Markets.loadConfig().then((_) { // v195ze: krajiny otvorené cez config/pricing.enabledMarkets
+      if (mounted) setState(() => _countryNames = (countryMap.entries.where((e) => Markets.all.containsKey(e.value)).map((e) => e.key).toList()..sort()));
+    });
     _load();
     FirebaseFirestore.instance
         .collection('config')

@@ -16,16 +16,17 @@ class ServiceRequestService {
   static const _col = 'service_requests';
 
   // ── Direct request (konkrétny remeselník) ─────────────────────────────────
-  static Future<void> submitRequest(ServiceRequest request) async {
-    await _db.collection(_col).add(request.toMap());
+  static Future<void> submitRequest(ServiceRequest request, {Map<String, dynamic>? extra}) async { // v195t
+    await _db.collection(_col).add({...request.toMap(), if (extra != null) ...extra});
   }
 
   // ── Broadcast request (všetci v kategórii) ────────────────────────────────
   static Future<void> submitBroadcastRequest(ServiceRequest request,
       {bool allowPrivate = false, String? fulfillment, String? parentOrderId,
-      String? targetCraftsmanId, String? targetCraftsmanName}) async {
+      String? targetCraftsmanId, String? targetCraftsmanName, Map<String, dynamic>? extra}) async { // v195t
     await _db.collection(_col).add({
       ...request.toMap(),
+      if (extra != null) ...extra, // v195t
       'market': request.market, // v45-market: trh zvolený zákazníkom
       'allowPrivate': allowPrivate, // smie odpovedať aj súkromná osoba
       if (fulfillment != null) 'fulfillment': fulfillment, // tovar: pickup | shipping | both
@@ -60,6 +61,7 @@ class ServiceRequestService {
     String? estimatedScope,
     bool? allowPrivate,
     String? fulfillment,
+    Map<String, dynamic>? extra, // v195t
   }) async {
     assert(professions.isNotEmpty && professions.length <= 3,
         'professions must contain between 1 and 3 items');
@@ -83,6 +85,7 @@ class ServiceRequestService {
       'estimatedScope': quoteRequired ? null : estimatedScope,
       if (allowPrivate != null) 'allowPrivate': allowPrivate,
       'fulfillment': fulfillment,
+      if (extra != null) ...extra, // v195t
     });
   }
 
@@ -192,6 +195,31 @@ class ServiceRequestService {
         .map((d) => d.exists ? Quote.fromMap(d.id, d.data()!) : null);
   }
 
+  /// v195za: remeselník odmietne cielený dopyt (server upozorní zákazníka).
+  static Future<void> declineTargeted(String requestId, {String? reason}) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('declineTargetedRequest')
+          .call({'requestId': requestId,
+                 if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Dopyt sa nepodarilo odmietnuť.');
+    }
+  }
+
+  /// v195za: zákazník pošle odmietnutý cielený dopyt ďalším remeselníkom (z dopytu sa stane hromadný).
+  static Future<void> reopenDeclinedTargeted(String requestId) async {
+    await _db.collection(_col).doc(requestId).update({
+      'status': 'open',
+      'targetCraftsmanId': FieldValue.delete(),
+      'targetCraftsmanName': FieldValue.delete(),
+      'declinedBy': FieldValue.delete(),
+      'declinedAt': FieldValue.delete(),
+      'declineReason': FieldValue.delete(),
+      'reopenedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   // Zákazník vyberie remeselníka z broadcast požiadavky
   static Future<void> selectCraftsman({
     required String requestId,
@@ -236,6 +264,8 @@ class ServiceRequestService {
   // súčasne a výsledky sa zlúčia a deduplikujú podľa id.
   static bool? _privateProviderCache;
   static String? _privateProviderUid;
+  static String _privMarket = 'SK'; // v195zd: krajina prihláseného remeselníka
+  static PrivateConfig _privCfg = const PrivateConfig(); // v195zd
 
   /// Je prihlásený remeselník súkromná osoba? (craftsmen/{uid}.providerType)
   static Future<bool> _isPrivateProvider() async {
@@ -248,6 +278,8 @@ class ServiceRequestService {
     try {
       final d = await _db.collection('craftsmen').doc(uid).get();
       priv = d.data()?['providerType'] == 'private';
+      _privMarket = (d.data()?['market'] ?? d.data()?['countryCode'] ?? 'SK').toString().toUpperCase(); // v195zd
+      if (priv) _privCfg = await PrivateConfig.load();
     } catch (_) {}
     _privateProviderUid = uid;
     _privateProviderCache = priv;
@@ -256,34 +288,45 @@ class ServiceRequestService {
 
   /// Súkromná osoba vidí len dopyty, kde zákazník dovolil súkromné osoby
   /// a všetky profesie dopytu sú povolené (skupiny B/C).
+  // v195z: mode 0 = len hromadné (bez adresáta), 1 = len cielené pre mňa, 2 = obe (na počítadlo)
   static List<QueryDocumentSnapshot<Map<String, dynamic>>> _filterDocs(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, bool priv) {
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, bool priv, {int mode = 0}) {
     // v174: cielený dopyt vidí len určený predajca
     final _me = FirebaseAuth.instance.currentUser?.uid;
     docs = docs.where((d) {
+      final dec = d.data()['declinedCraftsmanIds']; // v195za: remeselník, ktorý dopyt odmietol, ho už nevidí
+      if (dec is List && _me != null && dec.contains(_me)) return false;
       final t = d.data()['targetCraftsmanId'];
-      return t == null || t.toString().isEmpty || t == _me;
+      final has = t != null && t.toString().isNotEmpty;
+      if (mode == 2) return !has || t == _me;
+      if (mode == 1) return has && t == _me;
+      return !has;
     }).toList();
     if (!priv) return docs;
+    if (!_privCfg.allowsMarket(_privMarket)) return <QueryDocumentSnapshot<Map<String, dynamic>>>[]; // v195zd: súkromné osoby nie sú v tejto krajine povolené
     return docs.where((d) {
       final m = d.data();
       if (m['allowPrivate'] != true) return false;
       final list = (m['professions'] is List && (m['professions'] as List).isNotEmpty)
           ? (m['professions'] as List).map((e) => e.toString()).toList()
           : [(m['profession'] ?? '').toString()];
-      return privateAllowedAll(list);
+      return _privCfg.professionsOk(_privMarket, list); // v195zd
     }).toList();
   }
 
   static Stream<List<ServiceRequest>> watchOpenRequests(
-      List<String> professions) async* {
+      List<String> professions, {int mode = 0}) async* { // v195z
     if (professions.isEmpty) return;
     final priv = await _isPrivateProvider();
-    yield* _watchOpenRequestsRaw(professions, priv);
+    yield* _watchOpenRequestsRaw(professions, priv, mode);
   }
 
+  /// v195z: cielené dopyty (zákazník ich poslal priamo mne a čakajú na cenovú ponuku)
+  static Stream<List<ServiceRequest>> watchTargetedRequests(
+      List<String> professions) => watchOpenRequests(professions, mode: 1);
+
   static Stream<List<ServiceRequest>> _watchOpenRequestsRaw(
-      List<String> professions, bool priv) {
+      List<String> professions, bool priv, [int mode = 0]) {
 
     final chunks = _chunks(professions, 10);
 
@@ -294,7 +337,7 @@ class ServiceRequestService {
         .where('profession', whereIn: chunk)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((s) => _filterDocs(s.docs, priv).map(ServiceRequest.fromFirestore).toList()));
+        .map((s) => _filterDocs(s.docs, priv, mode: mode).map(ServiceRequest.fromFirestore).toList()));
 
     final multiStreams = chunks.map((chunk) => _db
         .collection(_col)
@@ -303,7 +346,7 @@ class ServiceRequestService {
         .where('professions', arrayContainsAny: chunk)
         .orderBy('createdAt', descending: true)
         .snapshots()
-        .map((s) => _filterDocs(s.docs, priv).map(ServiceRequest.fromFirestore).toList()));
+        .map((s) => _filterDocs(s.docs, priv, mode: mode).map(ServiceRequest.fromFirestore).toList()));
 
     // Zlúčime všetky streamy (legacy + nové) do jedného
     return StreamZip([...legacyStreams, ...multiStreams]).map((lists) {
@@ -426,6 +469,6 @@ class ServiceRequestService {
   // zodpovedajú obom (napr. staré dopyty migrované do 'professions').
   static Stream<int> watchOpenRequestsCount(List<String> professions) {
     if (professions.isEmpty) return Stream.value(0);
-    return watchOpenRequests(professions).map((list) => list.length);
+    return watchOpenRequests(professions, mode: 2).map((list) => list.length); // v195z: hromadné aj cielené
   }
 }

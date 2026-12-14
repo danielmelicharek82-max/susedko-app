@@ -56,7 +56,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
     final raw = _raw(r);
     return order != null ||
         r.isCancelled ||
-        r.status == ServiceRequestStatus.declined ||
+        (r.status == ServiceRequestStatus.declined && !_isTargetedDeclined(r)) || // v195za
         r.status == ServiceRequestStatus.expired ||
         raw == 'filled' || raw == 'rejected' || raw == 'completed';
   }
@@ -215,7 +215,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
   Widget _buildItem(_Item it) {
     // Dopyt, ktorý vznikol z hromadného (aj po výbere remeselníka), má bohatšiu kartu.
     // v195r: cielený dopyt bez ponuky sa zobrazuje ako priamy dopyt
-    if (_isTargetedWaiting(it.request)) return _buildDirectCard(it.request, it.order);
+    if (_isTargetedWaiting(it.request) || _isTargetedDeclined(it.request)) return _buildDirectCard(it.request, it.order); // v195za
     if (it.request.cameFromBroadcast) {
       return RequestOverviewCard(request: it.request, order: it.order);
     }
@@ -233,6 +233,15 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
       _isTargeted(r) &&
       r.status == ServiceRequestStatus.open &&
       r.interestedCraftsmanIds.isEmpty;
+  // v195za: cielený dopyt, ktorý remeselník odmietol
+  bool _isTargetedDeclined(ServiceRequest r) =>
+      _isTargeted(r) && r.status == ServiceRequestStatus.declined;
+  String _declinedText(ServiceRequest r) {
+    final name = _targetName(r) ?? 'craftsman'.tr();
+    final reason = (r.rawData['declineReason'] ?? '').toString().trim();
+    final base = 'targetedDeclinedInfo'.tr(namedArgs: {'name': name});
+    return reason.isEmpty ? base : '$base\n${'targetedDeclineReason'.tr()}: $reason';
+  }
 
   // ── DIRECT REQUESTS ────────────────────────────────────────────────────────
   Widget _buildDirectCard(ServiceRequest r, WorkOrder? order) {
@@ -399,7 +408,14 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
               const SizedBox(height: 10),
               _alertBox(color: Colors.red,
                   icon: Icons.cancel_outlined,
-                  text: 'requestDeclinedInfo'.tr()),
+                  text: _isTargetedDeclined(r) ? _declinedText(r) : 'requestDeclinedInfo'.tr()), // v195za
+              if (_isTargetedDeclined(r)) ...[
+                const SizedBox(height: 10),
+                _gradientBtn(
+                  label: 'requestSendToOther'.tr(),
+                  icon: Icons.campaign_outlined,
+                  onTap: () => _sendToOthers(r)),
+              ],
             ],
 
             // Zrušený
@@ -411,7 +427,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
             ],
 
             // História: skryť z prehľadu (remeselníkovi ostáva)
-            if (inHistory) ...[
+            if (inHistory || _isTargetedDeclined(r)) ...[ // v195za
               const SizedBox(height: 10),
               GestureDetector(
                 onTap: () => ServiceRequestService.hideRequestForCustomer(r.id),
@@ -489,7 +505,7 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
             TextField(controller: addr,
                 decoration: const InputDecoration(border: OutlineInputBorder())),
             const SizedBox(height: 12),
-            Text('budgetEur'.tr(), style: const TextStyle(
+            Text('budgetEur'.tr().replaceAll('€', r.currencySymbol), style: const TextStyle(
                 fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 8),
             TextField(controller: bud, keyboardType: TextInputType.number,
@@ -565,6 +581,21 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
     } catch (e) {
       messenger.showSnackBar(SnackBar(
           content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red));
+    }
+  }
+
+  // v195za: odmietnutý cielený dopyt -> hromadný (ďalší remeselníci)
+  Future<void> _sendToOthers(ServiceRequest r) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ServiceRequestService.reopenDeclinedTargeted(r.id);
+      messenger.showSnackBar(SnackBar(
+          content: Text('sendToOtherSnack'.tr()),
+          backgroundColor: Colors.green));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+          content: Text('${'error'.tr()}: $e'),
           backgroundColor: Colors.red));
     }
   }

@@ -85,6 +85,7 @@ class Pricing {
   /// Základná sadzba DPH na práce podľa trhu remeselníka (US/CA: bez DPH). // v37-vat-payer
   static const Map<String, double> workVatByMarket = {
     'SK': 23, 'CZ': 21, 'DE': 19, 'AT': 20, 'ES': 21, 'PL': 23, 'HU': 27, 'US': 0, 'CA': 0,
+    'GB': 20, 'FR': 20, 'CH': 8.1, // v195zf
   };
   static double workVatFor(String market) => workVatByMarket[market] ?? 0;
 

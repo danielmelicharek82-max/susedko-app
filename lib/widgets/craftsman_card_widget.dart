@@ -99,7 +99,7 @@ class CraftsmanCard extends StatelessWidget {
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               if (craftsman.hourlyRate != null) ...[
                 const Spacer(),
-                Text('${craftsman.hourlyRate!.toStringAsFixed(0)} €/h',
+                Text('${craftsman.hourlyRate!.toStringAsFixed(0)} ${craftsman.currencySymbol}/h',
                     style: const TextStyle(fontSize: 13, color: _kPrimary, fontWeight: FontWeight.bold)),
               ],
             ]),

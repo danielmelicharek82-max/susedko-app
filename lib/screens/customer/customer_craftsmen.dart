@@ -372,7 +372,8 @@ class RequestOverviewCard extends StatelessWidget {
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
 
               // Interested badge — full width
-              Container(
+              // v195zb: pri zrušenom/uzavretom dopyte bez záujemcov sa „čaká sa na ponuku“ nezobrazuje
+              if (isOpen || interestedCount > 0) Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: interestedCount > 0
