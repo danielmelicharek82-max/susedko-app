@@ -20,7 +20,7 @@ class AppReviewService {
   static const String appStoreId = '6766783974';
 
   /// Kam ma prist spatna vazba od nespokojnych pouzivatelov.
-  static const String feedbackEmail = 'reviziakotlov@gmail.com';
+  static const String feedbackEmail = 'info@susedko.com';
 
   static bool _sessionCounted = false;
   static bool _askedThisSession = false;
