@@ -43,6 +43,8 @@ class _RequestInterestedScreenState
   Map<String, Quote> _quotes = {};
   StreamSubscription<List<Quote>>? _quotesSub;
   bool _sortByPrice = true;
+  Map<String, dynamic>? _liveRaw; // v195zh-a: aktuálne dáta dopytu (potvrdenia remeselníkov)
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _reqSub;
 
   // Obhliadky (len ak je dopyt s obhliadkou)
   Map<String, Inspection> _inspections = {};
@@ -55,6 +57,7 @@ class _RequestInterestedScreenState
   void initState() {
     super.initState();
     _loadInterested();
+    _listenRequestDoc(); // v195zh-b
     if (widget.request.quoteRequired) _listenQuotes();
     if (widget.request.quoteByInspection) _listenInspections();
   }
@@ -135,6 +138,7 @@ class _RequestInterestedScreenState
     _insSub?.cancel();
     _offersSub?.cancel();
     _quotesSub?.cancel();
+    _reqSub?.cancel(); // v195zh-c
     super.dispose();
   }
 
@@ -174,6 +178,40 @@ class _RequestInterestedScreenState
         .reduce((a, b) => a < b ? a : b);
   }
 
+  // v195zh-d: zmena dopytu po reakcii remeselníka
+  void _listenRequestDoc() {
+    _reqSub = FirebaseFirestore.instance
+        .collection('service_requests')
+        .doc(widget.request.id)
+        .snapshots()
+        .listen((s) {
+      if (!mounted || !s.exists) return;
+      setState(() => _liveRaw = s.data());
+    }, onError: (e) => debugPrint('request doc stream: $e'));
+  }
+
+  int _editLevel(String uid) => ServiceRequestService.offerEditLevel(
+      _liveRaw ?? widget.request.rawData, uid, quote: _quotes[uid]);
+
+  Widget _buildEditBadge(int level) {
+    final stale = level == 2;
+    final c = stale ? Colors.orange : _kPrimary;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: c.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.withOpacity(0.35))),
+      child: Text((stale ? 'offer_stale_cust' : 'offer_minor_cust').tr(),
+          style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: stale ? Colors.orange.shade800 : _kPrimary,
+              height: 1.4)));
+  }
+
   Future<void> _loadInterested() async {
     final r = widget.request;
     final seq = ++_loadSeq;
@@ -209,6 +247,12 @@ class _RequestInterestedScreenState
   }
 
   Future<void> _selectCraftsman(_CraftsmanInterest interest) async {
+    if (_editLevel(interest.craftsman.id) == 2) { // v195zh-e
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('offer_stale_block'.tr()),
+          backgroundColor: Colors.orange));
+      return;
+    }
     // Dopyt s obhliadkou: výber = platba obhliadky (kým nie je zaplatená).
     // Výber je platný až po úspešnej platbe; ostatní záujemcovia sa nemenia.
     if (widget.request.quoteByInspection &&
@@ -699,6 +743,7 @@ class _RequestInterestedScreenState
   /// Tlačidlo "Vybrať" sa zobrazí: pri bežnom dopyte vždy; pri obhliadke buď
   /// keď ešte nie je zaplatená, alebo keď je potvrdená a ponuka je doručená.
   bool _canSelect(_CraftsmanInterest i) {
+    if (_editLevel(i.craftsman.id) == 2) return false; // v195zh-f
     if (!widget.request.quoteByInspection) return true;
     final id = i.craftsman.id;
     if (_needsInspectionPayment(id)) return true;
@@ -1023,6 +1068,10 @@ class _RequestInterestedScreenState
                 ])),
               const SizedBox(height: 10),
             ],
+
+            // v195zh-g: dopyt sa zmenil po reakcii remeselníka
+            if (_editLevel(interest.craftsman.id) > 0)
+              _buildEditBadge(_editLevel(interest.craftsman.id)),
 
             // Obhliadka (stav, potvrdenie, zrušenie)
             if (widget.request.quoteByInspection)

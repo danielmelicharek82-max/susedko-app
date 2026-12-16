@@ -1,6 +1,7 @@
 // lib/screens/craftsman/craftsman_profile_screen.dart
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; /*zu:slug*/
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
@@ -63,6 +64,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
   String _market = 'SK'; // v195zd
   PrivateConfig _privCfg = const PrivateConfig(); // v195zd
   bool _licenceOk = false; // v195f: oprávnenie na prepravu osôb
+  String _slug = ''; /*zu:slug*/
+  String get _webLink => _slug.isEmpty ? '' : 'https://www.susedko.com/r/$_slug';
   // v169: predajca len tovaru (všetky vybrané profesie sú tovarové) nemá hodinovú sadzbu.
   bool get _goodsOnlySelected =>
       _selectedProfessions.isNotEmpty && _selectedProfessions.every(isGoodsProfession);
@@ -108,6 +111,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
         _cityController.text       = c.cityName ?? '';
         _phoneController.text      = (doc.data()?['phone'] ?? '') as String;
         _licenceOk = doc.data()?['transportLicenceConfirmed'] == true; // v195f
+        _slug = (doc.data()?['publicProfileSlug'] ?? '').toString();
         _providerType = (doc.data()?['providerType'] ?? 'company').toString(); // v195g
         _market = (doc.data()?['market'] ?? doc.data()?['countryCode'] ?? 'SK').toString().toUpperCase(); // v195zd
         PrivateConfig.load().then((pc) { if (mounted) setState(() => _privCfg = pc); });
@@ -163,7 +167,8 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     final text = '🔧 ${c.name} — Susedko\n\n'
         '${'cp_shareServices'.tr()}:\n$professions$city$rate\n\n'
         '⭐ ${'cp_shareRating'.tr()}: ${c.rating.toStringAsFixed(1)}/5.0\n\n'
-        '📲 ${'cp_shareAppCta'.tr()}';
+        '📲 ${'cp_shareAppCta'.tr()}'
+        '${_webLink.isEmpty ? '' : '\n\n🔗 $_webLink'}';
     await Share.share(text, subject: '${c.name} na Susedko');
   }
 
@@ -671,6 +676,37 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
                   style: TextStyle(fontSize: 12,
                       color: Colors.grey.shade500, height: 1.5)),
               const SizedBox(height: 14),
+              if (_webLink.isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                  decoration: BoxDecoration(
+                    color: _kPrimary.withOpacity(0.06),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _kPrimary.withOpacity(0.2))),
+                  child: Row(children: [
+                    Expanded(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('cpf_my_link'.tr(), style: TextStyle(
+                          fontSize: 11, color: Colors.grey.shade600)),
+                      const SizedBox(height: 2),
+                      Text(_webLink.replaceFirst('https://', ''),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13,
+                              fontWeight: FontWeight.w600, color: _kPrimary)),
+                    ])),
+                    TextButton.icon(
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: Text('cpf_copy'.tr()),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: _webLink));
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text('cpf_link_copied'.tr())));
+                      }),
+                  ])),
+                const SizedBox(height: 12),
+              ],
               Row(children: [
                 Expanded(child: _socialBtn(label: 'Facebook',
                     icon: Icons.facebook, color: const Color(0xFF1877F2),

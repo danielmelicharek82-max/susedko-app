@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../models/work_order.dart';
 import 'broadcast_request_screen.dart';
 import '../../widgets/goods_photo.dart';
+import '../../widgets/order_changes.dart'; // zw
 import '../../models/weekly_invoice.dart';
 import '../../services/work_order_service.dart';
 import '../../services/weekly_invoice_service.dart';
@@ -426,6 +427,15 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                 icon: Icons.close_rounded, color: Colors.red,
                 onTap: () => _cancelFixed(o)),
             ],
+
+            // zw: presun terminu, zrusenie s dovodom, info o zruseni
+            if (o.status == WorkOrderStatus.pending ||
+                o.status == WorkOrderStatus.confirmed ||
+                o.status == WorkOrderStatus.cancelled)
+              OrderChanges(
+                  order: o,
+                  isCraftsman: false,
+                  allowCancel: !o.isFixed && !o.isGoods),
 
             // ── PEVNÁ CENA: remeselník ohlásil dokončenie ─────────────
             if (o.isFixed && o.status == WorkOrderStatus.hoursLogged) ...[
@@ -1902,7 +1912,9 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
         ]));
     if (ok != true) return;
     try {
-      await WorkOrderService.cancel(o.id);
+      final zwR = await OrderChanges.pickReason(context, isCraftsman: false); // zw
+      if (zwR == null) return;
+      await WorkOrderService.cancel(o.id, reason: zwR.note, reasonCode: zwR.code);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));

@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../../models/work_order.dart';
 import '../../widgets/goods_photo.dart';
+import '../../widgets/order_changes.dart'; // zw
 import '../../services/work_order_service.dart';
 import '../chat_screen.dart';
 import '../auth/billing_profile_screen.dart';
@@ -524,6 +525,8 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
               label: 'order_cancel_btn'.tr(), color: Colors.red,
               fullWidth: true, onTap: () => _cancelFixed(o)),
           ],
+          // zw: presun terminu + zrusenie s dovodom
+          OrderChanges(order: o, isCraftsman: true, allowCancel: !o.isFixed),
         ]);
 
       case WorkOrderStatus.inProgress:
@@ -717,7 +720,10 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
           ]));
 
       case WorkOrderStatus.cancelled:
-        return _cancelledDepositBox(o);
+        return Column(children: [
+          _cancelledDepositBox(o),
+          OrderChanges(order: o, isCraftsman: true, allowCancel: false), // zw
+        ]);
 
       default:
         return const SizedBox.shrink();
@@ -1256,7 +1262,9 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
         ]));
     if (ok != true) return;
     try {
-      await WorkOrderService.cancel(o.id);
+      final zwR = await OrderChanges.pickReason(context, isCraftsman: true); // zw
+      if (zwR == null) return;
+      await WorkOrderService.cancel(o.id, reason: zwR.note, reasonCode: zwR.code);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));

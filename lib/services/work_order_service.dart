@@ -158,7 +158,7 @@ class WorkOrderService {
   // vrátenie slotu do dostupnosti remeselníka je zápis do cudzej kolekcie,
   // ktorý klient (zákazník ani remeselník v opačnom garde) nemá podľa rules
   // dovolené urobiť priamo v rámci jednej transakcie.
-  static Future<void> cancel(String id, {String? reason}) async {
+  static Future<void> cancel(String id, {String? reason, String? reasonCode}) async {
     if (FirebaseAuth.instance.currentUser == null) {
       throw Exception('NOT_AUTHENTICATED');
     }
@@ -167,11 +167,39 @@ class WorkOrderService {
       await callable.call(<String, dynamic>{
         'orderId': id,
         if (reason != null) 'reason': reason,
+        if (reasonCode != null) 'reasonCode': reasonCode, // zw
       });
     } on FirebaseFunctionsException catch (e) {
       throw Exception(e.message ?? 'Nepodarilo sa zrušiť objednávku');
     }
   }
+
+  // ── PRESUN TERMÍNU (zw) ───────────────────────────────────────────────────
+  static Future<void> _zwCall(String fn, Map<String, dynamic> data) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      throw Exception('NOT_AUTHENTICATED');
+    }
+    try {
+      await _functions.httpsCallable(fn).call(data);
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? e.code);
+    }
+  }
+
+  /// Navrhne nový termín (druhá strana ho musí potvrdiť).
+  static Future<void> proposeReschedule(String id, DateTime when,
+      {String? note}) =>
+      _zwCall('proposeReschedule', {
+        'orderId': id,
+        'scheduledAt': when.toIso8601String(),
+        if (note != null && note.isNotEmpty) 'note': note,
+      });
+
+  static Future<void> respondReschedule(String id, {required bool accept}) =>
+      _zwCall('respondReschedule', {'orderId': id, 'accept': accept});
+
+  static Future<void> withdrawReschedule(String id) =>
+      _zwCall('withdrawReschedule', {'orderId': id});
 
   // ── PEVNÁ CENA ────────────────────────────────────────────────────────────
   // Remeselník ohlási dokončenie práce. Zákazník ju schváli (alebo žiada

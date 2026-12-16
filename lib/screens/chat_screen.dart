@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../services/chat_service.dart';
+import '../widgets/chat_extras.dart'; // zy
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -132,6 +133,7 @@ class _ServiceRequestChatSheetState extends State<ServiceRequestChatSheet> {
                 itemCount: docs.length,
                 itemBuilder: (context, i) => _buildBubble(docs[i].data() as Map<String, dynamic>));
             })),
+          const ChatContactHint(), // zy
           _buildInput(),
         ])));
   }
@@ -163,6 +165,7 @@ class _ServiceRequestChatSheetState extends State<ServiceRequestChatSheet> {
                 bottomLeft: Radius.circular(isMe ? 16 : 4), bottomRight: Radius.circular(isMe ? 4 : 16))),
             child: Column(crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
               Text(text, style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 14)),
+              chatMaskedNote(data, isMe), // zy
               const SizedBox(height: 4),
               Text(timeStr, style: TextStyle(fontSize: 10, color: isMe ? Colors.white70 : Colors.grey.shade400)),
             ]))),
@@ -284,12 +287,14 @@ class _ChatScreenState extends State<ChatScreen> {
                           bottomLeft: Radius.circular(isMe ? 16 : 4), bottomRight: Radius.circular(isMe ? 4 : 16))),
                       child: Column(crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
                         Text(text, style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 14)),
+                        chatMaskedNote(data, isMe), // zy
                         const SizedBox(height: 4),
                         Text(timeStr, style: TextStyle(fontSize: 10, color: isMe ? Colors.white70 : Colors.grey.shade400)),
                       ]))),
                   ]));
               });
           })),
+        const ChatContactHint(), // zy
         Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
           decoration: BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Colors.grey.shade200))),

@@ -441,6 +441,60 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     }
   }
 
+  // v195zh-h: zmena dopytu po záujme / ponuke – potvrdiť alebo upraviť
+  Future<void> _reconfirmOffer(ServiceRequest r) async {
+    try {
+      await ServiceRequestService.reconfirmOffer(r.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('offer_reconfirmed'.tr()),
+          backgroundColor: Colors.green));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Colors.red));
+    }
+  }
+
+  Widget _buildEditBanner(ServiceRequest r, int level, {Quote? q}) {
+    final stale = level == 2;
+    final c = stale ? Colors.orange : _kPrimary;
+    final hasOffer = q != null || r.quoteRequired;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.withOpacity(0.4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (stale) ...[
+          Text('offer_stale_title'.tr(),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
+                  color: Colors.orange.shade800)),
+          const SizedBox(height: 4),
+        ],
+        Text((stale
+                ? (hasOffer ? 'offer_stale_body_quote' : 'offer_stale_body_interest')
+                : 'offer_minor_body').tr(),
+            style: TextStyle(fontSize: 12.5, height: 1.4,
+                color: stale ? Colors.orange.shade900 : _kPrimary)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: OutlinedButton(
+            onPressed: () => _reconfirmOffer(r),
+            child: Text((stale ? 'offer_stale_confirm' : 'offer_minor_ok').tr()))),
+          if (stale && q != null && !r.quoteExpired) ...[
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton(
+              onPressed: () => _openQuoteSheet(r, q),
+              child: Text('quote_edit'.tr()))),
+          ],
+        ]),
+      ]));
+  }
+
   Future<void> _withdrawQuote(ServiceRequest r) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -779,6 +833,10 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                       color: Colors.green.shade800, height: 1.4)),
               ],
             ])),
+          if (ServiceRequestService.offerEditLevel(r.rawData, uid, quote: q) > 0) ...[ // v195zh-i
+            const SizedBox(height: 8),
+            _buildEditBanner(r, ServiceRequestService.offerEditLevel(r.rawData, uid, quote: q), q: q),
+          ],
           const SizedBox(height: 8),
           Row(children: [
             if (!r.quoteExpired && q != null)
@@ -1189,6 +1247,10 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                                   color: Colors.green.shade700,
                                   fontWeight: FontWeight.w600)),
                         ])),
+                      if (ServiceRequestService.offerEditLevel(r.rawData, user?.uid ?? '') > 0) ...[ // v195zh-j
+                        const SizedBox(height: 8),
+                        _buildEditBanner(r, ServiceRequestService.offerEditLevel(r.rawData, user?.uid ?? '')),
+                      ],
                       // v47-hourly-flow: čo bude ďalej
                       const SizedBox(height: 8),
                       Container(

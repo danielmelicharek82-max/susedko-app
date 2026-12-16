@@ -195,7 +195,44 @@ class ServiceRequestService {
         .map((d) => d.exists ? Quote.fromMap(d.id, d.data()!) : null);
   }
 
-  /// v195za: remeselník odmietne cielený dopyt (server upozorní zákazníka).
+  // v195zh: zmena dopytu po tom, čo remeselník prejavil záujem / poslal ponuku.
+  // 0 = bez zmeny, 1 = drobná zmena (text, fotky), 2 = podstatná zmena (treba potvrdiť).
+  static int offerEditLevel(Map<String, dynamic> raw, String uid, {Quote? quote}) {
+    DateTime? ts(dynamic v) => v is Timestamp ? v.toDate() : null;
+    final mat = ts(raw['materialEditAt']);
+    final edt = ts(raw['lastEditedAt']);
+    if (mat == null && edt == null) return 0;
+    DateTime? base;
+    void take(DateTime? d) {
+      if (d != null && (base == null || d.isAfter(base!))) base = d;
+    }
+    final i = raw['interest_$uid'];
+    if (i is Map) {
+      take(ts(i['timestamp']));
+      take(ts(i['confirmedAt']));
+    }
+    if (quote != null) {
+      take(quote.createdAt);
+      take(quote.updatedAt);
+    }
+    final b = base;
+    if (b == null) return 0;
+    if (mat != null && mat.isAfter(b)) return 2;
+    if (edt != null && edt.isAfter(b)) return 1;
+    return 0;
+  }
+
+  /// v195zh: remeselník potvrdí svoj záujem / ponuku po zmene dopytu (zapíše server).
+  static Future<void> reconfirmOffer(String requestId) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('reconfirmOffer')
+          .call({'requestId': requestId});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Potvrdenie sa nepodarilo.');
+    }
+  }
+
   static Future<void> declineTargeted(String requestId, {String? reason}) async {
     try {
       await FirebaseFunctions.instanceFor(region: 'europe-west1')
