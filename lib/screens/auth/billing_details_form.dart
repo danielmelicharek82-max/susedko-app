@@ -393,18 +393,21 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
   Widget build(BuildContext context) {
     final showCompany = (_isCraftsman && !_isPrivate) || (!_isCraftsman && _c.isCompany);
     final showLegalName = widget.showAddress || showCompany;
+    // zz68: zakaznik, ktory nenakupuje ako firma, nemusi uvadzat adresu
+    final optAddr = !_isCraftsman && widget.showAddress && !_c.isCompany;
 
     return Form(
       key: _c.formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _title(Icons.receipt_long_outlined, 'billing_title'.tr()),
+          _title(Icons.receipt_long_outlined,
+              _isCraftsman ? 'billing_title'.tr() : 'billing_title_customer'.tr()), // zz68
           const SizedBox(height: 6),
           Text(
             _isCraftsman
                 ? 'billing_subtitle_craftsman'.tr()
-                : 'billing_subtitle_customer'.tr(),
+                : 'billing_subtitle_customer_v2'.tr(), // zz68
             style: TextStyle(
                 fontSize: 13, color: Colors.grey.shade600, height: 1.4),
           ),
@@ -469,18 +472,19 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
             ),
 
           if (widget.showAddress) ...[
-            _field(_c.street, 'street'.tr(), Icons.signpost_outlined,
-                validator: BillingValidators.notEmpty),
-            _field(_c.city, 'city'.tr(), Icons.location_city_outlined,
-                validator: BillingValidators.notEmpty),
+            _field(_c.street, _zz68Opt('street'.tr(), optAddr), Icons.signpost_outlined,
+                validator: optAddr ? null : BillingValidators.notEmpty), // zz68
+            _field(_c.city, _zz68Opt('city'.tr(), optAddr), Icons.location_city_outlined,
+                validator: optAddr ? null : BillingValidators.notEmpty), // zz68
           ],
 
           _field(
             _c.zip,
-            'billing_zip'.tr(),
+            _zz68Opt('billing_zip'.tr(), optAddr), // zz68
             Icons.markunread_mailbox_outlined,
-            validator: (v) =>
-                BillingValidators.zip(v, countryCode: _c.countryCode),
+            validator: (v) => (optAddr && (v == null || v.trim().isEmpty))
+                ? null
+                : BillingValidators.zip(v, countryCode: _c.countryCode),
           ),
 
           if (widget.showAddress)
@@ -491,9 +495,9 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
                     ? _c.country
                     : null,
                 isExpanded: true,
-                validator: BillingValidators.notEmpty,
+                validator: optAddr ? null : BillingValidators.notEmpty, // zz68
                 decoration: InputDecoration(
-                  labelText: 'country'.tr(),
+                  labelText: _zz68Opt('country'.tr(), optAddr),
                   prefixIcon: const Icon(Icons.flag_outlined),
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12)),
@@ -570,6 +574,9 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
     );
   }
 }
+// zz68: pripoji k popisku "nepovinne"
+String _zz68Opt(String s, bool optional) =>
+    optional ? '$s · ${'billing_optional'.tr()}' : s;
 // v172: USA/Kanada nemajú DPH (outside_scope), príklady IČ DPH podľa krajiny
 bool _noVatCountry(String c) => c == 'US' || c == 'CA';
 String _vatExample(String c) {

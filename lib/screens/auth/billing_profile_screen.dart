@@ -48,11 +48,11 @@ class BillingProfileScreen extends StatefulWidget {
         title: Row(children: [
           const Icon(Icons.receipt_long_outlined, color: _kPrimary),
           const SizedBox(width: 8),
-          Expanded(child: Text('billing_gate_title'.tr())),
+          Expanded(child: Text(role == 'craftsman' ? 'billing_gate_title'.tr() : 'billing_gate_title_customer'.tr())), // zz68
         ]),
         content: Text(role == 'craftsman'
             ? 'billing_gate_craftsman'.tr()
-            : 'billing_gate_customer'.tr()),
+            : 'billing_gate_customer_v2'.tr()), // zz68
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -235,7 +235,7 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
     return Scaffold(
       backgroundColor: _kBg,
       appBar: AppBar(
-        title: Text('billing_title'.tr()),
+        title: Text(widget.role == 'craftsman' ? 'billing_title'.tr() : 'billing_title_customer'.tr()), // zz68
         backgroundColor: _kPrimary,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -261,7 +261,7 @@ class _BillingProfileScreenState extends State<BillingProfileScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'billing_required_banner'.tr(),
+                            widget.role == 'craftsman' ? 'billing_required_banner'.tr() : 'billing_required_banner_customer'.tr(), // zz68
                             style: TextStyle(
                                 fontSize: 13, color: Colors.orange.shade900),
                           ),
@@ -348,11 +348,11 @@ class BillingProfileTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('billing_title'.tr(),
+                    Text(role == 'craftsman' ? 'billing_title'.tr() : 'billing_title_customer'.tr(), // zz68
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 2),
-                    Text('billing_tile_subtitle'.tr(),
+                    Text((role == 'craftsman' ? 'billing_tile_subtitle' : 'billing_tile_subtitle_customer').tr(), // zz68
                         style: TextStyle(
                             fontSize: 12, color: Colors.grey.shade600)),
                   ],

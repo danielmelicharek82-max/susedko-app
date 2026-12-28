@@ -114,6 +114,8 @@ class BillingProfile {
   /// zákazník.)
   bool isCompleteFor(String forRole) {
     if (!BillingValidators.isValidPhone(phone)) return false;
+    // zz68: zakaznik (nie firma) = povinne len meno + telefon; adresa je nepovinna
+    if (forRole != 'craftsman' && !isCompany) return _ok(legalName);
     if (!_ok(legalName) || !_ok(street) || !_ok(city) || !_ok(country)) {
       return false;
     }

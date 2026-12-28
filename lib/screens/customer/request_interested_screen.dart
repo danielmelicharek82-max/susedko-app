@@ -24,6 +24,8 @@ import '../../utils/inspection_deposit_texts.dart'; // zz26
 import '../../utils/visit_change.dart'; // zz28
 import '../../utils/visit_arrival.dart'; // zz29
 import '../../widgets/inspection_contact_card.dart'; // zz7:
+import '../../widgets/interest_trust_strip.dart'; // zz58 begin
+import '../../widgets/interest_tools.dart'; // zz60 begin
 import 'package:firebase_auth/firebase_auth.dart';
 
 const _kPrimary = Color(0xFF2563EB);
@@ -50,6 +52,8 @@ class _RequestInterestedScreenState
   Map<String, Quote> _quotes = {};
   StreamSubscription<List<Quote>>? _quotesSub;
   bool _sortByPrice = true;
+  String _zz60Sort = 'auto'; // zz60 begin: auto | rating | dist
+  final Set<String> _zz60Cmp = {};
   Map<String, dynamic>? _liveRaw; // v195zh-a: aktuálne dáta dopytu (potvrdenia remeselníkov)
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _reqSub;
 
@@ -207,6 +211,7 @@ class _RequestInterestedScreenState
 
   List<_CraftsmanInterest> get _visible {
     final list = [..._interested];
+    if (_zz60Sort != 'auto') { _zz60SortList(list); return list; } // zz60 begin
     if (widget.request.quoteRequired && _sortByPrice) {
       list.sort((a, b) {
         final qa = _quotes[a.craftsman.id];
@@ -701,7 +706,7 @@ class _RequestInterestedScreenState
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: QuoteStateBanner(raw: _liveRaw ?? widget.request.rawData)),
           _buildOrderInfoBanner(),
-          if (widget.request.quoteRequired && _quotes.length > 1)
+          if (_interested.length > 1) // zz60 begin
             _buildSortBar(),
 
           // ── List ──────────────────────────────────────────────────────────
@@ -716,6 +721,7 @@ class _RequestInterestedScreenState
                         itemCount: _visible.length,
                         itemBuilder: (ctx, i) =>
                             _buildCraftsmanCard(_visible[i]))),
+          if (_zz60Cmp.length >= 2) _zz60CompareBar(), // zz60 begin
         ]),
       ),
     );
@@ -781,19 +787,107 @@ class _RequestInterestedScreenState
         ])),
       ]));
 
-  Widget _buildSortBar() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-    child: Row(children: [
-      ChoiceChip(
-        label: Text('quote_sort_price'.tr()),
-        selected: _sortByPrice,
-        onSelected: (_) => setState(() => _sortByPrice = true)),
-      const SizedBox(width: 8),
-      ChoiceChip(
-        label: Text('quote_sort_new'.tr()),
-        selected: !_sortByPrice,
-        onSelected: (_) => setState(() => _sortByPrice = false)),
-    ]));
+  // zz60 begin
+  double? _zz60Km(_CraftsmanInterest i) =>
+      zz60Km(widget.request.location, i.craftsman.geoPoint);
+
+  void _zz60SortList(List<_CraftsmanInterest> l) {
+    if (_zz60Sort == 'rating') {
+      l.sort((a, b) {
+        final c = b.craftsman.rating.compareTo(a.craftsman.rating);
+        return c != 0 ? c : b.craftsman.reviewCount.compareTo(a.craftsman.reviewCount);
+      });
+    } else if (_zz60Sort == 'dist') {
+      l.sort((a, b) {
+        final ka = _zz60Km(a), kb = _zz60Km(b);
+        if (ka == null && kb == null) return 0;
+        if (ka == null) return 1;
+        if (kb == null) return -1;
+        return ka.compareTo(kb);
+      });
+    }
+  }
+
+  List<String> _zz60Badges(_CraftsmanInterest i) {
+    final out = <String>[];
+    if (_interested.length < 2) return out;
+    final id = i.craftsman.id;
+    final q = _quotes[id];
+    if (widget.request.quoteRequired && q != null && !q.isDeclined &&
+        _lowest != null && q.customerGross == _lowest) {
+      out.add('zz60_cheapest');
+    }
+    final kms = _interested.map(_zz60Km).whereType<double>().toList();
+    final mine = _zz60Km(i);
+    if (kms.length >= 2 && mine != null && mine == kms.reduce((a, b) => a < b ? a : b)) {
+      out.add('zz60_nearest');
+    }
+    final rated = _interested.where((x) => x.craftsman.reviewCount >= 3).toList();
+    if (rated.length >= 2 && i.craftsman.reviewCount >= 3 &&
+        i.craftsman.rating >= rated.map((x) => x.craftsman.rating).reduce((a, b) => a > b ? a : b)) {
+      out.add('zz60_top');
+    }
+    return out;
+  }
+
+  Zz60Entry _zz60Entry(_CraftsmanInterest i) {
+    final q = _quotes[i.craftsman.id];
+    return Zz60Entry(i.craftsman,
+        price: (q != null && !q.isDeclined) ? _eur(q.customerGross) : null,
+        km: _zz60Km(i));
+  }
+
+  void _zz60OpenMap() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => InterestMapScreen(
+        entries: _visible.map(_zz60Entry).toList(),
+        requestLocation: widget.request.location)));
+  }
+
+  void _zz60OpenCompare() {
+    final es = _visible.where((i) => _zz60Cmp.contains(i.craftsman.id))
+        .map(_zz60Entry).toList();
+    showModalBottomSheet(
+        context: context, isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        builder: (_) => InterestCompareSheet(
+            entries: es, currency: widget.request.currencySymbol));
+  }
+
+  Widget _zz60CompareBar() => SafeArea(top: false, child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+      child: SizedBox(width: double.infinity, child: ElevatedButton.icon(
+          onPressed: _zz60OpenCompare,
+          icon: const Icon(Icons.compare_arrows_rounded),
+          label: Text('zz60_compare_btn'.tr(namedArgs: {'n': '${_zz60Cmp.length}'}))))));
+
+  Widget _buildSortBar() {
+    final q = widget.request.quoteRequired && _quotes.length > 1;
+    final auto = _zz60Sort == 'auto';
+    Widget chip(String label, bool sel, VoidCallback f) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+            label: Text(label), selected: sel, onSelected: (_) => f()));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          if (q) chip('quote_sort_price'.tr(), auto && _sortByPrice,
+              () => setState(() { _zz60Sort = 'auto'; _sortByPrice = true; })),
+          chip('quote_sort_new'.tr(), auto && !(q && _sortByPrice),
+              () => setState(() { _zz60Sort = 'auto'; _sortByPrice = false; })),
+          chip('zz60_sort_rating'.tr(), _zz60Sort == 'rating',
+              () => setState(() => _zz60Sort = 'rating')),
+          chip('zz60_sort_dist'.tr(), _zz60Sort == 'dist',
+              () => setState(() => _zz60Sort = 'dist')),
+          ActionChip(
+              avatar: const Icon(Icons.map_outlined, size: 16),
+              label: Text('zz60_map'.tr()),
+              onPressed: _zz60OpenMap),
+        ])));
+  }
+  // zz60 end
 
   String _eur(double v) => '${v.toStringAsFixed(2)} ${widget.request.currencySymbol}';
 
@@ -1342,6 +1436,31 @@ class _RequestInterestedScreenState
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
+
+            // zz58 begin
+            InterestTrustStrip(
+                key: ValueKey('zz58_${interest.craftsman.id}'),
+                craftsman: interest.craftsman,
+                requestLocation: widget.request.location,
+                badges: _zz60Badges(interest)), // zz60 begin
+            if (_interested.length > 1)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilterChip(
+                  avatar: const Icon(Icons.compare_arrows_rounded, size: 16),
+                  label: Text('zz60_compare'.tr()),
+                  selected: _zz60Cmp.contains(interest.craftsman.id),
+                  onSelected: (v) {
+                    final id = interest.craftsman.id;
+                    if (v && _zz60Cmp.length >= 3) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('zz60_compare_max'.tr())));
+                      return;
+                    }
+                    setState(() { v ? _zz60Cmp.add(id) : _zz60Cmp.remove(id); });
+                  })),
+            const SizedBox(height: 10),
+            // zz58 end
 
             // Message
             if (interest.message != null &&
