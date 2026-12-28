@@ -6,6 +6,56 @@ import '../utils/markets.dart';
 enum ServiceRequestStatus { pending, accepted, declined, expired, open, cancelled }
 enum ServiceRequestType { direct, broadcast }
 
+// ── Stav dopytu podľa cenových ponúk (odvodený z počítadiel, ktoré drží server) ──
+//   noOffer          → "Zatiaľ bez ponuky" (žiadna ponuka ani záujemca)
+//   awaitingCustomer → "Čaká sa na reakciu zákazníka" (aspoň jedna aktívna ponuka)
+//   customerDeclined → "Zákazník zrušil ponuku" (ponuky boli, všetky odmietnuté)
+//   none             → stav sa nezobrazuje (napr. záujemca bez ponuky, uzavretý dopyt)
+enum QuoteState { none, noOffer, awaitingCustomer, customerDeclined }
+
+int _rawInt(Map<String, dynamic> raw, String key) {
+  final v = raw[key];
+  return v is num ? v.toInt() : 0;
+}
+
+int quotesSentFromRaw(Map<String, dynamic> raw) => _rawInt(raw, 'quotesCount');
+int quotesDeclinedFromRaw(Map<String, dynamic> raw) => _rawInt(raw, 'quotesDeclinedCount');
+int quotesActiveFromRaw(Map<String, dynamic> raw) => raw['quotesActiveCount'] is num
+    ? _rawInt(raw, 'quotesActiveCount')
+    : (quotesSentFromRaw(raw) - quotesDeclinedFromRaw(raw)).clamp(0, 1 << 30);
+DateTime? firstQuoteAtFromRaw(Map<String, dynamic> raw) =>
+    raw['firstQuoteAt'] is Timestamp ? (raw['firstQuoteAt'] as Timestamp).toDate() : null;
+
+QuoteState quoteStateFromRaw(Map<String, dynamic> raw) {
+  if ((raw['type'] ?? '').toString() != 'broadcast') return QuoteState.none;
+  if ((raw['status'] ?? '').toString() != 'open') return QuoteState.none;
+  if ((raw['targetCraftsmanId'] ?? '').toString().isNotEmpty) return QuoteState.none;
+  final sent = quotesSentFromRaw(raw);
+  final active = quotesActiveFromRaw(raw);
+  if (active > 0) return QuoteState.awaitingCustomer;
+  if (sent > 0) return QuoteState.customerDeclined;
+  // Záujem bez cenovej ponuky (napr. hodinový dopyt) = tiež čaká sa na zákazníka.
+  return interestCountFromRaw(raw) > 0 ? QuoteState.awaitingCustomer : QuoteState.noOffer;
+}
+
+int interestCountFromRaw(Map<String, dynamic> raw) {
+  final interested = raw['interestedCraftsmanIds'];
+  return interested is List ? interested.length : 0;
+}
+
+/// Najstarší čas prejavenia záujmu (interest_<uid>.timestamp), ak existuje.
+DateTime? firstInterestAtFromRaw(Map<String, dynamic> raw) {
+  DateTime? first;
+  raw.forEach((k, v) {
+    if (!k.startsWith('interest_') || v is! Map) return;
+    final ts = v['timestamp'];
+    if (ts is! Timestamp) return;
+    final d = ts.toDate();
+    if (first == null || d.isBefore(first!)) first = d;
+  });
+  return first;
+}
+
 class ServiceRequest {
   final String id;
   final String customerId;
@@ -126,6 +176,13 @@ class ServiceRequest {
 
   /// Cenová ponuka sa robí po platenej obhliadke.
   bool get quoteByInspection => quoteRequired && quoteBasis == 'inspection';
+
+  /// Stav dopytu podľa cenových ponúk (viď QuoteState).
+  QuoteState get quoteState => quoteStateFromRaw(rawData);
+  int get quotesCount => quotesSentFromRaw(rawData);
+  int get quotesDeclinedCount => quotesDeclinedFromRaw(rawData);
+  int get quotesActiveCount => quotesActiveFromRaw(rawData);
+  DateTime? get firstQuoteAt => firstQuoteAtFromRaw(rawData);
 
   /// Termín na ponuky uplynul (platí do konca zvoleného dňa).
   bool get quoteExpired {

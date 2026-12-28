@@ -7,6 +7,7 @@ import 'package:easy_localization/easy_localization.dart';
 import '../models/service_request.dart';
 import '../services/chat_service.dart';
 import '../screens/chat_screen.dart';
+import 'package:cloud_functions/cloud_functions.dart'; // zz48
 
 const _kPrimary = Color(0xFF2563EB);
 
@@ -21,6 +22,18 @@ Future<void> _openRequestChat(BuildContext context, ServiceRequest r) async {
       craftsmanId: cid,
       otherUserName: iAmCustomer ? (r.craftsmanName ?? 'craftsman'.tr()) : r.customerName);
 }
+
+// zz48: informacia o kontaktoch (chat je vypnuty)
+Widget zz48ContactsNote({EdgeInsets padding = const EdgeInsets.symmetric(vertical: 6)}) => Padding(
+      padding: padding,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.lock_outline_rounded, size: 14, color: Colors.grey.shade600),
+        const SizedBox(width: 6),
+        Expanded(
+            child: Text('cht_contacts_after_order'.tr(),
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))),
+      ]),
+    );
 
 /// Poznamka pod odpovedou remeselnika, v ktorej server skryl kontakt.
 Widget requestReplyMaskedNote(Map<String, dynamic> raw) {
@@ -57,8 +70,7 @@ class RequestChatButton extends StatelessWidget {
   final ServiceRequest request;
   const RequestChatButton({super.key, required this.request});
   @override
-  Widget build(BuildContext context) =>
-      _outlineBtn('req_chat_btn'.tr(), Icons.chat_bubble_outline_rounded, () => _openRequestChat(context, request));
+  Widget build(BuildContext context) => zz48ContactsNote(); // zz48: chat vypnuty
 }
 
 /// Remeselnik: karta po prijati dopytu - text, volne terminy z kalendara, chat a ziadost o objednavku.
@@ -103,9 +115,10 @@ class _CraftsmanAcceptedBoxState extends State<CraftsmanAcceptedBox> {
     if (me == null || _sending || _sent) return;
     setState(() => _sending = true);
     try {
-      final cid = await ChatService.createOrGetConversation(userId1: r.customerId, userId2: me);
-      await ChatService.sendMessage(
-          conversationId: cid, senderId: me, receiverId: r.customerId, text: 'cht_request_msg'.tr());
+      // zz48: namiesto spravy v chate volame server (push zakaznikovi)
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('requestOrderFromCustomer')
+          .call({'requestId': r.id});
       if (mounted) {
         setState(() => _sent = true);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('cht_request_sent'.tr())));
@@ -175,8 +188,8 @@ class _CraftsmanAcceptedBoxState extends State<CraftsmanAcceptedBox> {
       const SizedBox(height: 10),
       _calendar(),
       const SizedBox(height: 10),
-      _outlineBtn('req_chat_btn'.tr(), Icons.chat_bubble_outline_rounded, () => _openRequestChat(context, widget.request)),
-      const SizedBox(height: 8),
+      zz48ContactsNote(), // zz48: chat vypnuty
+      const SizedBox(height: 6),
       _outlineBtn('cht_request_btn'.tr(), Icons.assignment_turned_in_outlined,
           (_sending || _sent) ? null : _requestOrder),
     ]);

@@ -346,40 +346,6 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
     actions: [
       // Chat — vždy viditeľné, nezávisle od read/edit módu, s badge
       // počtu konverzácií s neprečítanou správou.
-      IconButton(
-        icon: StreamBuilder<int>(
-          stream: FirebaseAuth.instance.currentUser == null
-              ? Stream.value(0)
-              : ChatService.getUnreadCount(
-                  FirebaseAuth.instance.currentUser!.uid),
-          builder: (ctx, snap) {
-            final count = snap.data ?? 0;
-            return Stack(clipBehavior: Clip.none, children: [
-              const Icon(Icons.chat_bubble_outline, color: Colors.white),
-              if (count > 0)
-                Positioned(
-                  right: -4, top: -4,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                        color: Colors.red, shape: BoxShape.circle),
-                    constraints:
-                        const BoxConstraints(minWidth: 16, minHeight: 16),
-                    child: Text('$count',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold)),
-                  ),
-                ),
-            ]);
-          },
-        ),
-        tooltip: 'myMessages'.tr(),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(
-            builder: (_) => const CraftsmanChatListScreen())),
-      ),
       if (!_editMode && _craftsman != null)
         IconButton(
             icon: const Icon(Icons.edit_outlined, color: Colors.white),
@@ -581,8 +547,7 @@ class _CraftsmanProfileScreenState extends State<CraftsmanProfileScreen> {
             ])),
           const SizedBox(height: 14),
 
-          _messagesBanner(),
-          const SizedBox(height: 14),
+          // zz48: chat vypnuty
 
           // ── Poloha ────────────────────────────────────────────────────
           if (c.geoPoint == null) ...[

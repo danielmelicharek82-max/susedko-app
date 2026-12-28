@@ -10,6 +10,8 @@ import '../../models/work_order.dart';
 import 'broadcast_request_screen.dart';
 import '../../widgets/goods_photo.dart';
 import '../../widgets/order_changes.dart'; // zw
+import '../../widgets/extend_order.dart'; // zz52
+import '../../widgets/work_order_addendum.dart'; // zz9:
 import '../../models/weekly_invoice.dart';
 import '../../services/work_order_service.dart';
 import '../../services/weekly_invoice_service.dart';
@@ -272,21 +274,6 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               ]),
             ])),
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () => showServiceRequestChat(context,
-                  requestId: o.id,
-                  customerId: FirebaseAuth.instance.currentUser!.uid,
-                  craftsmanId: o.craftsmanId,
-                  otherUserName: craftsmanName),
-              child: Container(
-                margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _kPrimary.withOpacity(0.1),
-                  shape: BoxShape.circle),
-                child: Icon(Icons.chat_bubble_outline_rounded,
-                    size: 15, color: _kPrimary)),
-            ),
             _statusBadge(o.status),
           ])),
 
@@ -347,6 +334,7 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
               _fixedCustomerBox(o),
               if (o.contacts != null && o.status != WorkOrderStatus.cancelled)
                 _fixedContactBox(o),
+              if (o.isCommission) AddendumCustomerSection(order: o), // zz9:
             ],
             // v151-contact-hourly: kontakt remeselnika aj pri hodinovej zakazke
             if (!o.isFixed && o.contacts != null && o.status != WorkOrderStatus.cancelled)
@@ -427,6 +415,8 @@ class _CustomerWorkOrdersScreenState extends State<CustomerWorkOrdersScreen>
                 icon: Icons.close_rounded, color: Colors.red,
                 onTap: () => _cancelFixed(o)),
             ],
+
+            ExtendOrderButton(order: o, isCraftsman: false), // zz52: predlzenie na viac dni
 
             // zw: presun terminu, zrusenie s dovodom, info o zruseni
             if (o.status == WorkOrderStatus.pending ||
@@ -2340,3 +2330,4 @@ class _InstallOfferState extends State<_InstallOffer> {
     );
   }
 }
+// zz48: chat ikona odstranena

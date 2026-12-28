@@ -12,6 +12,7 @@ import '../../utils/pricing.dart';
 import '../../services/service_request_service.dart';
 import '../auth/billing_profile_screen.dart';
 import 'craftsman_calendar_screen.dart';
+import '../../widgets/calendar_request.dart'; // zz11
 import 'package:intl/intl.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
@@ -19,6 +20,13 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
+import '../../utils/markets.dart'; // zz26
+import '../../utils/inspection_deposit_texts.dart'; // zz26
+import '../../utils/visit_change.dart'; // zz28
+import '../../utils/visit_arrival.dart'; // zz29
+import '../../utils/request_info.dart'; // zz36
+import '../../utils/request_hide.dart'; // zz37
+import '../../widgets/inspection_contact_card.dart'; // zz7:
 import 'craftsman_interests_list.dart';
 import '../../widgets/request_facts.dart'; // v195y
 
@@ -46,6 +54,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
   void initState() {
     super.initState();
     _loadProfessions();
+    _z37Load(); // zz37
   }
 
   Future<void> _loadProfessions() async {
@@ -65,6 +74,91 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
           ? skills : [if (profession.isNotEmpty) profession];
       _loadingProfessions = false;
     });
+  }
+
+  // zz37: skryte dopyty
+  Map<String, int> _z37Hidden = {};
+  bool _z37Show = false;
+
+  Future<void> _z37Load() async {
+    final h = await RequestHide.load();
+    if (mounted) setState(() => _z37Hidden = h);
+  }
+
+  bool _z37IsHidden(ServiceRequest r) {
+    final at = _z37Hidden[r.id];
+    if (at == null) return false;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null && r.interestedCraftsmanIds.contains(uid)) return false;
+    final m = r.rawData['materialEditAt'];
+    final ms = m is Timestamp ? m.millisecondsSinceEpoch : 0;
+    return !(ms > at);
+  }
+
+  Future<void> _z37Set(ServiceRequest r, bool hide) async {
+    final msg = ScaffoldMessenger.of(context);
+    final ctx = context;
+    try {
+      final at = await RequestHide.set(r.id, hide);
+      if (!mounted) return;
+      setState(() {
+        if (hide) { _z37Hidden[r.id] = at ?? DateTime.now().millisecondsSinceEpoch; } else { _z37Hidden.remove(r.id); }
+      });
+      msg.hideCurrentSnackBar();
+      msg.showSnackBar(SnackBar(
+        content: Text(RequestHide.t(ctx, hide ? 'hidden_ok' : 'restored')),
+        action: hide ? SnackBarAction(label: RequestHide.t(ctx, 'undo'), onPressed: () => _z37Set(r, false)) : null,
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      msg.showSnackBar(SnackBar(content: Text(RequestHide.t(ctx, 'err'))));
+    }
+  }
+
+  Widget _z37Button(ServiceRequest r) {
+    final hidden = _z37IsHidden(r);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: TextButton(
+          onPressed: () => _z37Set(r, !hidden),
+          child: Text(RequestHide.t(context, hidden ? 'restore' : 'hide'), style: TextStyle(color: Colors.grey.shade600)),
+        ),
+      ),
+    );
+  }
+
+  Widget _z37Body(List<ServiceRequest> all) {
+    final hid = widget.targeted ? <ServiceRequest>[] : all.where(_z37IsHidden).toList();
+    final shown = _z37Show ? hid : all.where((r) => widget.targeted || !_z37IsHidden(r)).toList();
+    final hasBar = !widget.targeted && (hid.isNotEmpty || _z37Show);
+    if (shown.isEmpty && !hasBar) return _buildEmpty();
+    final bar = hasBar
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: OutlinedButton(
+              onPressed: () => setState(() => _z37Show = !_z37Show),
+              child: Text(_z37Show
+                  ? RequestHide.t(context, 'back')
+                  : RequestHide.t(context, 'hidden_link', {'n': hid.length.toString()})),
+            ))
+        : const SizedBox.shrink();
+    if (shown.isEmpty) {
+      return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+        bar,
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(child: Text(RequestHide.t(context, 'none'), style: TextStyle(color: Colors.grey.shade600))),
+        ),
+      ]);
+    }
+    final off = hasBar ? 1 : 0;
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+      itemCount: shown.length + off,
+      itemBuilder: (ctx, i) => (hasBar && i == 0) ? bar : _buildCard(shown[i - off]),
+    );
   }
 
   /// Prepínač Otvorené | Moje záujmy (pod hlavičkou).
@@ -144,6 +238,9 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
           backgroundColor: Colors.orange));
       return;
     }
+
+    if (!await _zz55CalendarOk()) return; // zz55
+    if (!mounted) return;
 
     // Do dopytu sa môže zapojiť len remeselník s kompletnými fakturačnými
     // údajmi (inak by zákazku nemohol prijať ani vyfakturovať).
@@ -405,12 +502,41 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     }
   }
 
+  // zz55: kalendar je povinny - bez volnych terminov sa neda prejavit zaujem ani poslat ponuku
+  Future<bool> _zz55CalendarOk() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return false;
+    if (await _hasFutureSlots(uid)) return true;
+    if (!mounted) return false;
+    final set = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text('zz55_cal_title'.tr()),
+        content: Text('zz55_cal_desc'.tr()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('zz55_cal_cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('zz55_cal_set'.tr(),
+                  style: const TextStyle(fontWeight: FontWeight.bold))),
+        ]));
+    if (set == true && mounted) {
+      await Navigator.push(context, MaterialPageRoute(
+          builder: (_) => const CraftsmanCalendarScreen()));
+    }
+    return false;
+  }
+
   // ── Cenová ponuka ──────────────────────────────────────────────────────────
   Future<void> _openQuoteSheet(ServiceRequest r, Quote? existing) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     if (!await BillingProfileScreen.ensureReady(context, 'craftsman')) return;
     if (!await _ensureProfileReady()) return;
+    if (!mounted) return;
+    // zz55: kalendar je povinny
+    if (!await _zz55CalendarOk()) return;
     if (!mounted) return;
 
     final craftsmanDoc = await FirebaseFirestore.instance
@@ -530,11 +656,14 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
   Future<void> _expressInspectionInterest(ServiceRequest r) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+    if (!await _zz55CalendarOk()) return; // zz55
+    if (!mounted) return;
     if (!await BillingProfileScreen.ensureReady(context, 'craftsman')) return;
     if (!await _ensureProfileReady()) return;
     if (!mounted) return;
     final mkt = await InspectionService.marketOf(user.uid);
     final fee = await InspectionService.fee(market: mkt);
+    final dep = await InspectionService.depositConfig(mkt); // zz26
     if (!mounted) return;
     final ctrl = TextEditingController();
     final ok = await showDialog<bool>(
@@ -542,8 +671,13 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       builder: (ctx) => AlertDialog(
         title: Text('inspection_interest_title'.tr()),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(InspectionService.localize('inspection_interest_body'.tr(
-              namedArgs: {'fee': fee.toStringAsFixed(0)}), mkt),
+          Text(dep.enabled
+              ? DepositTexts.of(context, 'cm_interest_body', args: {
+                  'fee': Markets.format(fee, marketCode: mkt),
+                  'payout': Markets.format(fee - dep.susedkoFee, marketCode: mkt),
+                  'keep': Markets.format(dep.susedkoFee, marketCode: mkt)})
+              : InspectionService.localize('inspection_interest_body'.tr(
+                  namedArgs: {'fee': fee.toStringAsFixed(0)}), mkt),
               style: const TextStyle(fontSize: 13, height: 1.4)),
           const SizedBox(height: 12),
           TextField(
@@ -592,6 +726,226 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
     }
   }
 
+  // zz7: kontakt na zakaznika (+ jednorazove dopisanie kontaktov k starsej obhliadke)
+  final Set<String> _zz7Refreshed = {};
+  List<Widget> _zz7Contact(Inspection i, ServiceRequest r) {
+    final c = i.customerContact;
+    if (c == null) {
+      if (_zz7Refreshed.add(i.id)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          InspectionService.refreshContacts(i.id).catchError((_) {});
+        });
+      }
+      return const [];
+    }
+    final addr = (r.address ?? '').trim();
+    return [
+      InspectionContactCard(
+          title: 'insp_contact_customer'.tr(),
+          name: c['name']?.toString(),
+          phone: c['phone']?.toString(),
+          address: addr.isEmpty ? null : addr,
+          cityOnlyHint: addr.isNotEmpty && !RegExp(r'\d').hasMatch(addr)),
+    ];
+  }
+
+  // zz7: remeselnik navrhne 1 az 3 terminy v kalendari, zakaznik jeden potvrdi
+  // zz28: zmena potvrdeného termínu dohodou (model "deposit"; inde platí pôvodné navrhovanie termínov)
+  Future<void> _requestVisitChange(Inspection ins) async {
+    if (!ins.canChangeVisit) {
+      final m = ins.rescheduleCount >= Inspection.maxReschedules ? 'limit' : 'too_late';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(VisitChange.t(context, m))));
+      return;
+    }
+    final slots = await VisitChange.pickSlots(context);
+    if (slots == null || slots.isEmpty || !mounted) return;
+    await _callInspection(() async {
+      await InspectionService.requestVisitChange(ins.id, slots);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(VisitChange.t(context, 'sent')), backgroundColor: Colors.green));
+      }
+    });
+  }
+
+  // zz29: "Som na mieste" a "Zákazník nie je doma"
+  List<Widget> _arrivalBox(Inspection i) {
+    if (!(i.isDeposit && i.status == 'paid' && i.visitAt != null)) return const [];
+    if (i.arrivedAt == null) {
+      if (DateTime.now().isAfter(i.visitAt!.add(const Duration(hours: 3)))) return const [];
+      return [
+        Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ElevatedButton.icon(
+                onPressed: () {
+                  if (!i.canMarkArrived) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(VisitArrival.t(context, 'arrive_early'))));
+                    return;
+                  }
+                  _callInspection(() async {
+                    await InspectionService.markArrived(i.id);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(VisitArrival.t(context, 'arrived_done')),
+                          backgroundColor: Colors.green));
+                    }
+                  });
+                },
+                icon: const Icon(Icons.place_outlined, size: 16),
+                label: Text(VisitArrival.t(context, 'arrive_btn')))),
+      ];
+    }
+    return [
+      Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(VisitArrival.t(context, 'arrived_done'),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+      OutlinedButton.icon(
+          onPressed: () async {
+            if (!i.canReportNotHome) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(VisitArrival.t(context, 'not_home_wait'))));
+              return;
+            }
+            final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                      content: Text(VisitArrival.t(ctx, 'not_home_confirm', args: {
+                        'payout': Markets.format(i.lateCraftsmanAmount, marketCode: i.market)})),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr())),
+                        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('confirm'.tr())),
+                      ],
+                    ));
+            if (ok != true || !mounted) return;
+            _callInspection(() async {
+              await InspectionService.reportNotHome(i.id);
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(VisitArrival.t(context, 'not_home_sent'))));
+              }
+            });
+          },
+          icon: const Icon(Icons.home_outlined, size: 16),
+          label: Text(VisitArrival.t(context, 'not_home_btn'))),
+      const SizedBox(height: 6),
+    ];
+  }
+
+  List<Widget> _visitChangeBox(Inspection i) {
+    if (i.status != 'paid' || i.visitAt == null) return const [];
+    final fmt = DateFormat('EEE d.M.y HH:mm');
+    if (i.hasOpenChange && i.changeBy == 'customer') {
+      return [
+        Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(VisitChange.t(context, 'asked_by_customer'),
+                style: const TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600))),
+        for (var si = 0; si < i.changeSlots.length; si++)
+          Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ElevatedButton.icon(
+                  onPressed: () => _callInspection(() async {
+                        await InspectionService.respondVisitChange(i.id, index: si);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(VisitChange.t(context, 'accepted')),
+                              backgroundColor: Colors.green));
+                        }
+                      }),
+                  icon: const Icon(Icons.event_available, size: 16),
+                  label: Text(fmt.format(i.changeSlots[si])))),
+        OutlinedButton(
+            onPressed: () => _callInspection(() async {
+                  await InspectionService.respondVisitChange(i.id, decline: true);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(VisitChange.t(context, 'declined'))));
+                  }
+                }),
+            child: Text(VisitChange.t(context, 'keep_original'))),
+      ];
+    }
+    if (i.hasOpenChange && i.changeBy == 'craftsman') {
+      return [
+        Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text('${VisitChange.t(context, 'pending_mine')}\n${i.changeSlots.map(fmt.format).join('\n')}',
+                style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade700))),
+      ];
+    }
+    return const [];
+  }
+
+  Future<void> _proposeSlots(Inspection ins) async {
+    if (ins.isDeposit && ins.visitAt != null) return _requestVisitChange(ins); // zz28
+    final slots = <DateTime>[];
+    final fmt = DateFormat('EEE d.M.y HH:mm');
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+              Future<void> add() async {
+                final now = DateTime.now();
+                final d = await showDatePicker(
+                    context: ctx,
+                    initialDate: now.add(const Duration(days: 1)),
+                    firstDate: now,
+                    lastDate: now.add(const Duration(days: 60)));
+                if (d == null) return;
+                final t = await showTimePicker(
+                    context: ctx,
+                    initialTime: const TimeOfDay(hour: 10, minute: 0));
+                if (t == null) return;
+                final dt = DateTime(d.year, d.month, d.day, t.hour, t.minute);
+                if (dt.isBefore(DateTime.now()) || slots.contains(dt)) return;
+                setS(() {
+                  slots.add(dt);
+                  slots.sort();
+                });
+              }
+
+              return AlertDialog(
+                title: Text('insp_propose_title'.tr()),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final s in slots)
+                    ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.event, size: 18),
+                        title: Text(fmt.format(s)),
+                        trailing: IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setS(() => slots.remove(s)))),
+                  if (slots.length < 3)
+                    OutlinedButton.icon(
+                        onPressed: add,
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text('insp_propose_add'.tr())),
+                ]),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text('cancel'.tr())),
+                  TextButton(
+                      onPressed: slots.isEmpty
+                          ? null
+                          : () => Navigator.pop(ctx, true),
+                      child: Text('insp_propose_send'.tr())),
+                ],
+              );
+            }));
+    if (ok != true || slots.isEmpty || !mounted) return;
+    await _callInspection(() async {
+      await InspectionService.proposeSlots(ins.id, slots);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('insp_propose_sent'.tr()),
+            backgroundColor: Colors.green));
+      }
+    });
+  }
+
   Future<void> _scheduleInspection(Inspection ins) async {
     final now = DateTime.now();
     final d = await showDatePicker(
@@ -608,6 +962,24 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('${'error'.tr()}: $e'), backgroundColor: Colors.red));
     }
+  }
+
+  // zz26: remeselník ruší obhliadku (model "deposit": záznam o zrušení po potvrdení)
+  Future<void> _cancelAsCraftsman(Inspection i) async {
+    if (i.isDeposit) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          content: Text(DepositTexts.of(context, 'cm_cancel_confirm')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+                child: Text('cancel'.tr())),
+            TextButton(onPressed: () => Navigator.pop(ctx, true),
+                child: Text('confirm'.tr())),
+          ]));
+      if (ok != true || !mounted) return;
+    }
+    await _callInspection(() => InspectionService.cancel(i.id));
   }
 
   Future<void> _callInspection(Future<dynamic> Function() fn) async {
@@ -710,15 +1082,35 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
           switch (i.status) {
             case 'paid':
               return _insBox(_kPrimary, Icons.event_available_outlined,
-                  i.visitAt == null
-                      ? (i.isDirect ? 'cm_insp_craftsman_chosen'.tr() : 'inspection_craftsman_paid'.tr())
-                      : '${'inspection_visit_at'.tr()}: ${fmt.format(i.visitAt!)}',
+                  i.visitAt != null
+                      ? 'insp_visit_confirmed'.tr(namedArgs: {'date': fmt.format(i.visitAt!)})
+                      : i.proposedSlots.isNotEmpty
+                          ? '${'insp_propose_waiting'.tr()}\n${i.proposedSlots.map((d) => fmt.format(d)).join('\n')}'
+                          : i.slotsRejectedAt != null
+                              ? '${'insp_slots_rejected'.tr()}${(i.customerSlotNote ?? '').isEmpty ? '' : '\n${i.customerSlotNote}'}'
+                              : (i.isDirect ? 'cm_insp_craftsman_chosen'.tr() : 'inspection_craftsman_paid'.tr()),
                   [
+                    ..._zz7Contact(i, r),
+                    ..._arrivalBox(i), // zz29
+                    ..._visitChangeBox(i), // zz28
+                    if (i.isDeposit) // zz26
+                      Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                              i.noShowReportedAt != null
+                                  ? DepositTexts.of(context, 'cm_noshow_note')
+                                  : DepositTexts.of(context, 'cm_paid_info', args: {
+                                      'fee': Markets.format(i.fee, marketCode: i.market),
+                                      'payout': Markets.format(i.craftsmanPayout, marketCode: i.market)}),
+                              style: TextStyle(fontSize: 12, height: 1.4,
+                                  color: i.noShowReportedAt != null ? Colors.red.shade700 : Colors.grey.shade700))),
                     ..._cashButtons(i),
                     OutlinedButton.icon(
-                        onPressed: () => _scheduleInspection(i),
+                        onPressed: () => _proposeSlots(i),
                         icon: const Icon(Icons.event, size: 16),
-                        label: Text('inspection_set_date'.tr())),
+                        label: Text(i.visitAt != null || i.proposedSlots.isNotEmpty
+                            ? 'insp_propose_again'.tr()
+                            : 'insp_propose_btn'.tr())),
                     const SizedBox(height: 6),
                     ElevatedButton.icon(
                         onPressed: () => _callInspection(
@@ -726,8 +1118,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                         icon: const Icon(Icons.done_all, size: 16),
                         label: Text('inspection_mark_done'.tr())),
                     TextButton(
-                        onPressed: () => _callInspection(
-                            () => InspectionService.cancel(i.id)),
+                        onPressed: () => _cancelAsCraftsman(i),
                         child: Text('inspection_craftsman_cancel'.tr())),
                   ]);
             case 'visited':
@@ -736,7 +1127,10 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
             case 'confirmed':
               if (i.lateCancelled) {
                 return _insBox(Colors.grey, Icons.info_outline,
-                    'inspection_craftsman_late_cancel'.tr(), const []);
+                    i.isDeposit
+                        ? DepositTexts.of(context, 'cm_late_cancel', args: {
+                            'payout': Markets.format(i.craftsmanPayout, marketCode: i.market)})
+                        : 'inspection_craftsman_late_cancel'.tr(), const []);
               }
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _insBox(Colors.green, Icons.check_circle_outline,
@@ -938,14 +1332,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                             child: CircularProgressIndicator(
                                 color: _kPrimary));
                       }
-                      final requests = snap.data ?? [];
-                      if (requests.isEmpty) return _buildEmpty();
-                      return ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(
-                            14, 14, 14, 100),
-                        itemCount: requests.length,
-                        itemBuilder: (ctx, i) =>
-                            _buildCard(requests[i]));
+                      return _z37Body(snap.data ?? []); // zz37
                     }),
       ),
     );
@@ -963,12 +1350,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                   return const Center(
                       child: CircularProgressIndicator(color: _kPrimary));
                 }
-                final requests = snap.data ?? [];
-                if (requests.isEmpty) return _buildEmpty();
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
-                  itemCount: requests.length,
-                  itemBuilder: (ctx, i) => _buildCard(requests[i]));
+                return _z37Body(snap.data ?? []); // zz37
               });
 
   // ── Prázdne stavy ──────────────────────────────────────────────────────────
@@ -1107,7 +1489,7 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                       fontSize: 12, fontWeight: FontWeight.bold))),
             const SizedBox(width: 6),
             // kategória — Expanded aby nepretiekla
-            Expanded(child: Text(r.category.tr(),
+            Expanded(child: Text(r.category.isEmpty ? '' : r.category.tr(),
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     color: Colors.grey.shade600, fontSize: 12))),
@@ -1224,6 +1606,8 @@ class _OpenRequestsScreenState extends State<OpenRequestsScreen> {
                             : Colors.grey.shade500))),
                 ])),
               const SizedBox(height: 8),
+              if (!alreadyInterested) RequestInfoAsk(requestId: r.id, hourly: !r.quoteRequired), // zz36 zz37
+              if (!alreadyInterested && !widget.targeted) _z37Button(r), // zz37
               // Tlačidlo záujmu
               r.quoteByInspection
                   ? _buildInspectionAction(r, customerReply)

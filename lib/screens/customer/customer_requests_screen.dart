@@ -17,6 +17,7 @@ import 'customer_craftsmen.dart' show RequestOverviewCard;
 import 'broadcast_request_screen.dart';
 import 'customer_home.dart';
 import 'customer_work_orders_screen.dart';
+import '../../widgets/open_chat_button.dart'; // zz6:
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -291,6 +292,14 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
                     color: Colors.grey.shade500, fontSize: 12)),
               ]),
             ])),
+            // zz6: chat s oslovenym / vybranym remeselnikom
+            if ((r.craftsmanId ?? (r.rawData['targetCraftsmanId'] ?? '').toString()).isNotEmpty)
+              OpenChatButton(
+                  otherUserId: r.craftsmanId ?? (r.rawData['targetCraftsmanId'] ?? '').toString(),
+                  otherUserName: r.craftsmanName ?? _targetName(r) ?? '',
+                  requestId: r.id,
+                  customerId: r.customerId,
+                  craftsmanId: r.craftsmanId ?? (r.rawData['targetCraftsmanId'] ?? '').toString()),
             _statusBadge(r),
           ])),
 
@@ -360,7 +369,13 @@ class _CustomerRequestsScreenState extends State<CustomerRequestsScreen> {
               _alertBox(color: Colors.green,
                   icon: Icons.check_circle_outline,
                   text: 'craftsmanAccepted'.tr()),
-              const SizedBox(height: 10),
+              // zz48: chat vypnuty - info o kontaktoch
+              Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.lock_outline_rounded, size: 14, color: Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Expanded(child: Text('cht_contacts_after_order'.tr(), style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))),
+              ])),
+              const SizedBox(height: 4),
               _gradientBtn(
                 label: 'createOrder'.tr(),
                 icon: Icons.work_outline,

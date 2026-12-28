@@ -26,32 +26,11 @@ class BillingProfileService {
     });
   }
 
-  /// Uloží fakturačné údaje. [previous] je naposledy načítaný profil — slúži
-  /// na zachovanie pôvodného času súhlasu so samofakturáciou (čas sa nemení
-  /// pri každom uložení, len keď súhlas pribudne).
+  /// Uloží fakturačné údaje. zz5: [previous] sa už nepoužíva (ostáva kvôli kompatibilite volaní).
   static Future<void> save(String uid, BillingProfile p,
       {BillingProfile? previous}) async {
     final data = p.toMap();
     data['updatedAt'] = FieldValue.serverTimestamp();
-
-    if (p.selfBillingConsent) {
-      final alreadyConsented = previous != null &&
-          previous.selfBillingConsent &&
-          previous.selfBillingConsentAt != null;
-      if (alreadyConsented) {
-        data['selfBillingConsentAt'] =
-            Timestamp.fromDate(previous!.selfBillingConsentAt!);
-        data['selfBillingConsentVersion'] =
-            previous.selfBillingConsentVersion ??
-                BillingProfile.consentVersion;
-      } else {
-        data['selfBillingConsentAt'] = FieldValue.serverTimestamp();
-        data['selfBillingConsentVersion'] = BillingProfile.consentVersion;
-      }
-    } else {
-      data['selfBillingConsentAt'] = null;
-      data['selfBillingConsentVersion'] = null;
-    }
 
     await _col.doc(uid).set(data, SetOptions(merge: true));
 

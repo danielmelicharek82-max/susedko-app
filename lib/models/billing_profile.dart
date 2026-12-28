@@ -8,9 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/billing_validators.dart';
 
 class BillingProfile {
-  /// Verzia znenia súhlasu so samofakturáciou. Pri zmene textu súhlasu zvýš —
-  /// uloží sa spolu s časom súhlasu ako dôkaz, s čím remeselník súhlasil.
-  static const String consentVersion = 'v1';
+  // zz5: súhlas so samofakturáciou odstránený (nový provízny model).
 
   final String role; // 'customer' | 'craftsman'
   final String phone;
@@ -35,9 +33,6 @@ class BillingProfile {
   final String payHandle; // Zelle / Interac e-mail alebo telefón
   final String payRouting; // ACH routing (US) / transit+institution (CA)
   final String payAccount; // ACH číslo účtu
-  final bool selfBillingConsent; // len remeselník
-  final DateTime? selfBillingConsentAt;
-  final String? selfBillingConsentVersion;
   // v195zd: súkromná osoba v CZ / PL – daňové ID, dátum narodenia (rrrr-mm-dd) a čestné vyhlásenia (DAC7)
   final String taxId;
   final String birthDate;
@@ -66,9 +61,6 @@ class BillingProfile {
     this.payHandle = '',
     this.payRouting = '',
     this.payAccount = '',
-    this.selfBillingConsent = false,
-    this.selfBillingConsentAt,
-    this.selfBillingConsentVersion,
     this.taxId = '',
     this.birthDate = '',
     this.privateDeclaration = false,
@@ -149,8 +141,6 @@ class BillingProfile {
             !BillingValidators.isValidIban(iban)) {
           return false;
         }
-        // Súkromná osoba nedostáva samofakturované doklady → súhlas nepotrebuje.
-        if (providerType != 'private' && !selfBillingConsent) return false;
       }
     }
     // v195zd: súkromná osoba v CZ / PL – daňové ID, dátum narodenia a čestné vyhlásenia (DAC7)
@@ -185,7 +175,6 @@ class BillingProfile {
         'payHandle': payHandle,
         'payRouting': payRouting,
         'payAccount': payAccount,
-        'selfBillingConsent': selfBillingConsent,
         // v195zd: len pri súkromnej osobe (inak sa polia neposielajú)
         if (providerType == 'private') ...{
           'taxId': taxId,
@@ -225,11 +214,6 @@ class BillingProfile {
       payHandle: _s(m['payHandle']),
       payRouting: _s(m['payRouting']),
       payAccount: _s(m['payAccount']),
-      selfBillingConsent: m['selfBillingConsent'] == true,
-      selfBillingConsentAt: m['selfBillingConsentAt'] is Timestamp
-          ? (m['selfBillingConsentAt'] as Timestamp).toDate()
-          : null,
-      selfBillingConsentVersion: m['selfBillingConsentVersion'] as String?,
       taxId: _s(m['taxId']),
       birthDate: _s(m['birthDate']),
       privateDeclaration: m['privateDeclaration'] == true,

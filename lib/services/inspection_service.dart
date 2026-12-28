@@ -8,6 +8,16 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../models/inspection.dart';
 import '../utils/markets.dart';
 
+/// zz26: nastavenia modelu "záloha cez Susedko" z config/pricing (zrkadlia server).
+class DepositConfig {
+  final bool enabled;
+  final double susedkoFee;
+  final double earlyCancelFee;
+  final double lateCraftsmanAmount;
+  const DepositConfig(this.enabled, this.susedkoFee, this.earlyCancelFee, this.lateCraftsmanAmount);
+  static const off = DepositConfig(false, 5, 3, 20);
+}
+
 class InspectionService {
   static final _db = FirebaseFirestore.instance;
   static final _fn = FirebaseFunctions.instanceFor(region: 'europe-west1');
@@ -53,6 +63,31 @@ class InspectionService {
     } catch (_) {}
     return false;
   }
+
+  /// zz26: záloha za obhliadku cez Susedko (len EUR trhy zo zoznamu inspectionDepositMarkets, predvolene SK).
+  static Future<DepositConfig> depositConfig(String? market) async {
+    try {
+      final m = Markets.of(market);
+      final s = await _db.collection('config').doc('pricing').get();
+      final d = s.data() ?? {};
+      final list = d['inspectionDepositMarkets'];
+      final mk = list is List ? list.map((e) => e.toString()).toList() : <String>['SK'];
+      double n(dynamic v, double def) => v is num && v >= 0 ? v.toDouble() : def;
+      // zz32: EUR, CZK a PLN; sumy v config/pricing: inspectionSusedkoFee{CUR}, ... (EUR bez pripony)
+      const defs = {'EUR': [5.0, 3.0, 20.0], 'CZK': [125.0, 75.0, 500.0], 'PLN': [21.0, 13.0, 85.0], 'HUF': [1900.0, 1100.0, 7500.0], 'GBP': [4.5, 2.7, 17.5], 'CHF': [5.0, 3.0, 25.0], 'USD': [5.5, 3.5, 22.0], 'CAD': [7.5, 4.5, 30.0]};
+      final df = defs[m.currency];
+      final sfx = m.currency == 'EUR' ? '' : m.currency;
+      final on = d['inspectionDepositEnabled'] == true && df != null && mk.contains(m.code);
+      if (!on) return DepositConfig.off;
+      return DepositConfig(true, n(d['inspectionSusedkoFee$sfx'], df[0]),
+          n(d['inspectionEarlyCancelFee$sfx'], df[1]), n(d['inspectionLateCraftsmanAmount$sfx'], df[2]));
+    } catch (_) {}
+    return DepositConfig.off;
+  }
+
+  /// zz26: zákazník nahlási, že remeselník neprišiel (najskôr 1 h po termíne).
+  static Future<void> reportCraftsmanNoShow(String inspectionId) =>
+      _fn.httpsCallable('reportCraftsmanNoShow').call({'inspectionId': inspectionId});
 
   /// Remeselník potvrdí, že poplatok za obhliadku prijal.
   // v49-cash: method = 'transfer' | 'cash'
@@ -151,6 +186,46 @@ class InspectionService {
         'inspectionId': inspectionId,
         'visitAt': visitAt.toUtc().toIso8601String(),
       });
+
+  // zz7: navrh 1-3 terminov, potvrdenie / odmietnutie zakaznikom, dopisanie kontaktov
+  static Future<void> proposeSlots(String inspectionId, List<DateTime> slots) =>
+      _fn.httpsCallable('proposeInspectionSlots').call({
+        'inspectionId': inspectionId,
+        'slots': slots.map((s) => s.toUtc().toIso8601String()).toList(),
+      });
+
+  static Future<void> confirmSlot(String inspectionId, int index) =>
+      _fn.httpsCallable('confirmInspectionSlot')
+          .call({'inspectionId': inspectionId, 'index': index});
+
+  /// zz29: remeselník potvrdí príchod / nahlási, že zákazník nie je doma; zákazník namieta
+  static Future<void> markArrived(String inspectionId) =>
+      _fn.httpsCallable('markCraftsmanArrived').call({'inspectionId': inspectionId});
+
+  static Future<void> reportNotHome(String inspectionId) =>
+      _fn.httpsCallable('reportCustomerNotHome').call({'inspectionId': inspectionId});
+
+  static Future<void> disputeNotHome(String inspectionId, String note) =>
+      _fn.httpsCallable('disputeNotHome').call({'inspectionId': inspectionId, 'note': note});
+
+  /// zz28: zmena potvrdeného termínu dohodou
+  static Future<void> requestVisitChange(String inspectionId, List<DateTime> slots) =>
+      _fn.httpsCallable('requestVisitChange').call({
+        'inspectionId': inspectionId,
+        'slots': slots.map((d) => d.toUtc().toIso8601String()).toList(),
+      });
+
+  static Future<void> respondVisitChange(String inspectionId, {int? index, bool decline = false}) =>
+      _fn.httpsCallable('respondVisitChange')
+          .call({'inspectionId': inspectionId, 'index': index, 'decline': decline});
+
+  static Future<void> rejectSlots(String inspectionId, String note) =>
+      _fn.httpsCallable('rejectInspectionSlots')
+          .call({'inspectionId': inspectionId, 'note': note});
+
+  static Future<void> refreshContacts(String inspectionId) =>
+      _fn.httpsCallable('refreshInspectionContacts')
+          .call({'inspectionId': inspectionId});
 
   static Future<void> markDone(String inspectionId) =>
       _fn.httpsCallable('markInspectionDone').call({'inspectionId': inspectionId});

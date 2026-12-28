@@ -25,6 +25,9 @@ class Quote {
   final String? photoUrl;  // fotka tovaru (len pri tovare)
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  // Zákazník ponuku odmietol (nastavuje server cez callable declineQuote).
+  // Ak remeselník ponuku znova uloží, pole zmizne = nová ponuka.
+  final DateTime? declinedAt;
 
   const Quote({
     required this.craftsmanId,
@@ -37,7 +40,10 @@ class Quote {
     this.photoUrl,
     this.createdAt,
     this.updatedAt,
+    this.declinedAt,
   });
+
+  bool get isDeclined => declinedAt != null;
 
   // ── Pohľad remeselníka (bez DPH, bez prirážky) ───────────────────────────
   double get craftsmanNet => Pricing.round2(labor + material);
@@ -78,6 +84,7 @@ class Quote {
       photoUrl: d['photoUrl'] as String?,
       createdAt: ts(d['createdAt']),
       updatedAt: ts(d['updatedAt']),
+      declinedAt: ts(d['declinedAt']),
     );
   }
 }

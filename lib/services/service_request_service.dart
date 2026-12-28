@@ -174,6 +174,21 @@ class ServiceRequestService {
     await batch.commit();
   }
 
+  /// Zákazník odmietne jednu ponuku (dopyt ostáva otvorený pre ďalšie ponuky).
+  /// Ide cez server (callable declineQuote) — zákazník nemá právo zapisovať do quotes.
+  static Future<void> declineQuote({
+    required String requestId,
+    required String craftsmanId,
+  }) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('declineQuote')
+          .call({'requestId': requestId, 'craftsmanId': craftsmanId});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Ponuku sa nepodarilo odmietnuť.');
+    }
+  }
+
   /// Zákazník: všetky ponuky k svojmu dopytu.
   static Stream<List<Quote>> watchQuotes(String requestId) {
     return _db

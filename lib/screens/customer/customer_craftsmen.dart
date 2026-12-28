@@ -16,6 +16,7 @@ import '../auth/craftsman_register_form.dart';
 import 'craftsman_detail_screen.dart';
 import 'broadcast_request_screen.dart';
 import 'request_interested_screen.dart';
+import '../../utils/request_info.dart'; // zz36
 import 'create_work_order_screen.dart';
 import '../../models/work_order.dart';
 import 'customer_home.dart';
@@ -23,6 +24,8 @@ import 'customer_work_orders_screen.dart';
 import '../../utils/pricing.dart';
 import '../../utils/provider_policy.dart';
 import '../../utils/markets.dart'; // v43-budget
+import '../../widgets/quote_state_banner.dart';
+import '../../widgets/open_chat_button.dart'; // zz6:
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -317,8 +320,21 @@ class RequestOverviewCard extends StatelessWidget {
             Expanded(child: Text(r.category.tr(), // v176
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
                 overflow: TextOverflow.ellipsis)),
+            if ((r.craftsmanId ?? '').isNotEmpty) // zz6: chat s vybranym remeselnikom
+              OpenChatButton(
+                  otherUserId: r.craftsmanId!,
+                  otherUserName: r.craftsmanName ?? '',
+                  requestId: r.id,
+                  customerId: r.customerId,
+                  craftsmanId: r.craftsmanId),
             _StatusBadge(status: r.status, filled: isFilled),
           ])),
+
+        // Stav podľa cenových ponúk (čaká sa na zákazníka / bez ponuky / zrušená ponuka)
+        if (r.quoteState != QuoteState.none)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            child: QuoteStateBanner(raw: r.rawData, compact: true)),
 
         // Body
         Padding(
@@ -398,6 +414,7 @@ class RequestOverviewCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis)),
                 ])),
 
+              if (isOpen) RequestInfoBanner(requestId: r.id, onEdit: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BroadcastRequestScreen(existingRequest: r)))), // zz36
               // Action button — only if open & interested
               if (isOpen && interestedCount > 0) ...[
                 if (!r.quoteRequired) ...[
@@ -997,6 +1014,9 @@ class _CraftsmanCard extends StatelessWidget {
               ]),
             ])),
             const SizedBox(width: 8),
+            OpenChatButton( // zz6:
+                otherUserId: craftsman.id,
+                otherUserName: craftsman.name),
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(

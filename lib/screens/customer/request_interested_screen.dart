@@ -10,13 +10,20 @@ import '../../models/craftsman.dart';
 import '../../models/quote.dart';
 import '../../utils/pricing.dart';
 import '../../widgets/goods_photo.dart';
+import '../../widgets/quote_state_banner.dart';
 import '../../utils/provider_policy.dart'; // v195f
+import '../../widgets/open_chat_button.dart'; // zz6:
 import '../../services/service_request_service.dart';
 import '../auth/craftsman_register_form.dart'; // kProfessionIcons
 import 'create_work_order_screen.dart';
 import 'inspection_payment_screen.dart';
 import '../../models/inspection.dart';
 import '../../services/inspection_service.dart';
+import '../../utils/markets.dart'; // zz26
+import '../../utils/inspection_deposit_texts.dart'; // zz26
+import '../../utils/visit_change.dart'; // zz28
+import '../../utils/visit_arrival.dart'; // zz29
+import '../../widgets/inspection_contact_card.dart'; // zz7:
 import 'package:firebase_auth/firebase_auth.dart';
 
 const _kPrimary = Color(0xFF2563EB);
@@ -52,6 +59,7 @@ class _RequestInterestedScreenState
   StreamSubscription<List<Inspection>>? _insSub;
   StreamSubscription<List<InspectionOffer>>? _offersSub;
   final Set<String> _busyInspections = {};
+  DepositConfig _dep = DepositConfig.off; // zz26: záloha cez Susedko
 
   @override
   void initState() {
@@ -59,7 +67,15 @@ class _RequestInterestedScreenState
     _loadInterested();
     _listenRequestDoc(); // v195zh-b
     if (widget.request.quoteRequired) _listenQuotes();
-    if (widget.request.quoteByInspection) _listenInspections();
+    if (widget.request.quoteByInspection) {
+      _listenInspections();
+      _loadDeposit(); // zz26
+    }
+  }
+
+  Future<void> _loadDeposit() async {
+    final dc = await InspectionService.depositConfig('${widget.request.market}');
+    if (mounted) setState(() => _dep = dc);
   }
 
   void _listenInspections() {
@@ -110,12 +126,45 @@ class _RequestInterestedScreenState
     }
   }
 
+  // zz26: text potvrdenia zrušenia podľa modelu (záloha cez Susedko má presné sumy)
+  String _cancelBody(Inspection ins) {
+    if (!ins.isDeposit) return 'inspection_cancel_body'.tr();
+    String m(double v) => Markets.format(v, marketCode: ins.market);
+    final vm = ins.visitAt;
+    final early = vm == null || vm.difference(DateTime.now()) >= const Duration(hours: 12);
+    if (early) {
+      return DepositTexts.of(context, 'cancel_early', args: {
+        'refund': m(ins.fee - ins.earlyCancelFee), 'keep': m(ins.earlyCancelFee)});
+    }
+    return DepositTexts.of(context, 'cancel_late', args: {
+      'craft': m(ins.lateCraftsmanAmount), 'rest': m(ins.fee - ins.lateCraftsmanAmount)});
+  }
+
+  // zz26: zákazník nahlási, že remeselník neprišiel
+  Future<void> _reportNoShow(Inspection ins) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(DepositTexts.of(context, 'noshow_confirm')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text('cancel'.tr())),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),
+              child: Text('confirm'.tr())),
+        ]));
+    if (ok != true || !mounted) return;
+    await _runInspectionAction(
+        ins.id,
+        () => InspectionService.reportCraftsmanNoShow(ins.id),
+        DepositTexts.of(context, 'noshow_sent'));
+  }
+
   Future<void> _cancelInspection(Inspection ins) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('inspection_cancel_title'.tr()),
-        content: Text('inspection_cancel_body'.tr()),
+        content: Text(_cancelBody(ins)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false),
               child: Text('cancel'.tr())),
@@ -165,6 +214,7 @@ class _RequestInterestedScreenState
         if (qa == null && qb == null) return 0;
         if (qa == null) return 1;
         if (qb == null) return -1;
+        if (qa.isDeclined != qb.isDeclined) return qa.isDeclined ? 1 : -1; // v200
         return qa.customerGross.compareTo(qb.customerGross);
       });
     }
@@ -172,8 +222,9 @@ class _RequestInterestedScreenState
   }
 
   double? get _lowest {
-    if (_quotes.length < 2) return null;
-    return _quotes.values
+    final active = _quotes.values.where((q) => !q.isDeclined).toList();
+    if (active.length < 2) return null;
+    return active
         .map((q) => q.customerGross)
         .reduce((a, b) => a < b ? a : b);
   }
@@ -298,6 +349,10 @@ class _RequestInterestedScreenState
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13,
                   color: Colors.grey.shade600, height: 1.5)),
+            const SizedBox(height: 8),
+            Text('cht_contacts_after_order'.tr(), // zz48
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4)),
             const SizedBox(height: 24),
             Row(children: [
               Expanded(child: GestureDetector(
@@ -641,6 +696,10 @@ class _RequestInterestedScreenState
                 ])),
             ])),
 
+          if (quoteStateFromRaw(_liveRaw ?? widget.request.rawData) != QuoteState.none)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: QuoteStateBanner(raw: _liveRaw ?? widget.request.rawData)),
           _buildOrderInfoBanner(),
           if (widget.request.quoteRequired && _quotes.length > 1)
             _buildSortBar(),
@@ -668,6 +727,7 @@ class _RequestInterestedScreenState
     String bodyKey;
     if (r.quoteByInspection) {
       // Pri modeli s províziou sa obhliadka platí priamo remeselníkovi; v starom modeli sa platí pri výbere.
+      if (_dep.enabled) return _depositBanner(); // zz26
       if (!Pricing.commissionModelEnabled) return const SizedBox.shrink();
       bodyKey = 'ord_nb_body_insp';
     } else if (r.quoteRequired) {
@@ -697,6 +757,29 @@ class _RequestInterestedScreenState
         ])),
       ]));
   }
+
+  // zz26: banner pre model "záloha za obhliadku cez Susedko"
+  Widget _depositBanner() => Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _kPrimary.withOpacity(0.07),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kPrimary.withOpacity(0.25))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Icon(Icons.verified_user_outlined, size: 20, color: _kPrimary),
+        const SizedBox(width: 10),
+        Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(DepositTexts.of(context, 'banner_title'),
+              style: const TextStyle(fontWeight: FontWeight.bold,
+                  fontSize: 13, color: _kPrimary)),
+          const SizedBox(height: 4),
+          Text(DepositTexts.of(context, 'banner_body'),
+              style: TextStyle(fontSize: 12, height: 1.4,
+                  color: Colors.grey.shade700)),
+        ])),
+      ]));
 
   Widget _buildSortBar() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -743,6 +826,7 @@ class _RequestInterestedScreenState
   /// Tlačidlo "Vybrať" sa zobrazí: pri bežnom dopyte vždy; pri obhliadke buď
   /// keď ešte nie je zaplatená, alebo keď je potvrdená a ponuka je doručená.
   bool _canSelect(_CraftsmanInterest i) {
+    if (_quotes[i.craftsman.id]?.isDeclined ?? false) return false; // v200: odmietnutá ponuka
     if (_editLevel(i.craftsman.id) == 2) return false; // v195zh-f
     if (!widget.request.quoteByInspection) return true;
     final id = i.craftsman.id;
@@ -758,6 +842,154 @@ class _RequestInterestedScreenState
           namedArgs: {'fee': InspectionService.defaultFeeFor(mk).toStringAsFixed(0)}), mk);
     }
     return 'selectAndOrder'.tr();
+  }
+
+  // zz7: zakaznik moze poziadat o ine terminy
+  Future<void> _rejectSlots(Inspection ins) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Text('insp_slots_other'.tr()),
+              content: TextField(
+                  controller: ctrl,
+                  maxLines: 2,
+                  maxLength: 200,
+                  decoration: InputDecoration(
+                      labelText: 'insp_slots_note_hint'.tr())),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text('cancel'.tr())),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text('insp_slots_other_send'.tr())),
+              ],
+            ));
+    if (ok != true || !mounted) return;
+    await _runInspectionAction(
+        ins.id,
+        () => InspectionService.rejectSlots(ins.id, ctrl.text.trim()),
+        'insp_slots_other_sent'.tr());
+  }
+
+  // zz28: zmena potvrdeného termínu dohodou
+  Future<void> _requestVisitChange(Inspection ins) async {
+    final slots = await VisitChange.pickSlots(context);
+    if (slots == null || slots.isEmpty || !mounted) return;
+    await _runInspectionAction(ins.id,
+        () => InspectionService.requestVisitChange(ins.id, slots),
+        VisitChange.t(context, 'sent'));
+  }
+
+  // zz29: remeselník je na mieste / námietka "nebol som doma"
+  Future<void> _disputeNotHome(Inspection ins) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Text(VisitArrival.t(ctx, 'dispute_btn')),
+              content: TextField(
+                  controller: ctrl, maxLines: 3, maxLength: 300,
+                  decoration: InputDecoration(labelText: VisitArrival.t(ctx, 'dispute_hint'))),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr())),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(VisitArrival.t(ctx, 'dispute_send'))),
+              ],
+            ));
+    if (ok != true || !mounted) return;
+    await _runInspectionAction(ins.id,
+        () => InspectionService.disputeNotHome(ins.id, ctrl.text.trim()),
+        VisitArrival.t(context, 'dispute_sent'));
+  }
+
+  Widget? _notHomeBox(Inspection ins, bool busy, Widget Function(Color, IconData, String, [List<Widget>]) box) {
+    if (!(ins.notHome && ins.status == 'confirmed')) return null;
+    final m = (double v) => Markets.format(v, marketCode: ins.market);
+    final text = VisitArrival.t(context, 'cust_not_home', args: {
+      'craft': m(ins.craftsmanPayout), 'rest': m(ins.fee - ins.craftsmanPayout)});
+    if (ins.canDisputeNotHome) {
+      return box(Colors.orange, Icons.home_outlined, text, [
+        OutlinedButton(
+            onPressed: busy ? null : () => _disputeNotHome(ins),
+            child: Text(VisitArrival.t(context, 'dispute_btn'))),
+      ]);
+    }
+    return box(Colors.orange, Icons.home_outlined,
+        ins.notHomeDisputedAt != null ? '$text\n${VisitArrival.t(context, 'dispute_pending')}' : text);
+  }
+
+  List<Widget> _arrivalInfo(Inspection ins) {
+    if (!(ins.isDeposit && ins.status == 'paid' && ins.arrivedAt != null)) return const [];
+    return [
+      Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(VisitArrival.t(context, 'cust_arrived'),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+    ];
+  }
+
+  List<Widget> _visitChangeBox(Inspection ins, bool busy) {
+    if (ins.status != 'paid' || ins.visitAt == null) return const [];
+    final fmt = DateFormat('EEE d.M.y HH:mm');
+    final out = <Widget>[];
+    if (ins.hasOpenChange && ins.changeBy == 'craftsman') {
+      out.add(Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(VisitChange.t(context, 'asked_by_craftsman'),
+              style: const TextStyle(fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600))));
+      for (var si = 0; si < ins.changeSlots.length; si++) {
+        out.add(Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ElevatedButton.icon(
+                onPressed: busy ? null : () => _runInspectionAction(ins.id,
+                    () => InspectionService.respondVisitChange(ins.id, index: si),
+                    VisitChange.t(context, 'accepted')),
+                icon: const Icon(Icons.event_available, size: 16),
+                label: Text(fmt.format(ins.changeSlots[si])))));
+      }
+      out.add(OutlinedButton(
+          onPressed: busy ? null : () => _runInspectionAction(ins.id,
+              () => InspectionService.respondVisitChange(ins.id, decline: true),
+              VisitChange.t(context, 'declined')),
+          child: Text(VisitChange.t(context, 'keep_original'))));
+      return out;
+    }
+    if (ins.hasOpenChange && ins.changeBy == 'customer') {
+      out.add(Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text('${VisitChange.t(context, 'pending_mine')}\n${ins.changeSlots.map(fmt.format).join('\n')}',
+              style: TextStyle(fontSize: 12, height: 1.4, color: Colors.grey.shade700))));
+    }
+    if (ins.canChangeVisit) {
+      out.add(OutlinedButton.icon(
+          onPressed: busy ? null : () => _requestVisitChange(ins),
+          icon: const Icon(Icons.edit_calendar_outlined, size: 16),
+          label: Text(VisitChange.t(context, 'btn'))));
+    } else if (ins.status == 'paid' && ins.visitAt != null && ins.rescheduleCount >= Inspection.maxReschedules) {
+      out.add(Text(VisitChange.t(context, 'limit'),
+          style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)));
+    }
+    return out;
+  }
+
+  final Set<String> _zz7Refreshed = {};
+  List<Widget> _zz7ContactBox(Inspection ins) {
+    final c = ins.craftsmanContact;
+    if (c == null) {
+      if (_zz7Refreshed.add(ins.id)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          InspectionService.refreshContacts(ins.id).catchError((_) {});
+        });
+      }
+      return const [];
+    }
+    return [
+      InspectionContactCard(
+          title: 'insp_contact_craftsman'.tr(),
+          name: c['name']?.toString(),
+          phone: c['phone']?.toString()),
+    ];
   }
 
   Widget _buildInspectionBlock(_CraftsmanInterest interest) {
@@ -791,15 +1023,51 @@ class _RequestInterestedScreenState
       return box(_kPrimary, Icons.home_repair_service_outlined,
           '${'inspection_wants_visit'.tr()}$dates');
     }
+    final nh = _notHomeBox(ins, busy, box); // zz29
+    if (nh != null) return nh;
     switch (ins.status) {
       case 'paid':
         return box(_kPrimary, Icons.event_available_outlined,
-            ins.visitAt == null
-                ? (ins.isDirect ? 'cm_insp_chosen_waiting'.tr() : 'inspection_paid_waiting_date'.tr())
-                : '${'inspection_visit_at'.tr()}: ${fmt(ins.visitAt!)}',
-            [OutlinedButton(
-                onPressed: busy ? null : () => _cancelInspection(ins),
-                child: Text('inspection_cancel_btn'.tr()))]);
+            ins.visitAt != null
+                ? 'insp_visit_confirmed'.tr(namedArgs: {'date': fmt(ins.visitAt!)})
+                : ins.proposedSlots.isNotEmpty
+                    ? 'insp_slots_pick'.tr()
+                    : (ins.isDirect ? 'cm_insp_chosen_waiting'.tr() : 'inspection_paid_waiting_date'.tr()),
+            [
+              ..._zz7ContactBox(ins),
+              ..._arrivalInfo(ins), // zz29
+              ..._visitChangeBox(ins, busy), // zz28
+              if (ins.visitAt == null)
+                for (var si = 0; si < ins.proposedSlots.length; si++)
+                  Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: ElevatedButton.icon(
+                          onPressed: busy ? null : () => _runInspectionAction(
+                              ins.id,
+                              () => InspectionService.confirmSlot(ins.id, si),
+                              'insp_slot_confirmed_snack'.tr()),
+                          icon: const Icon(Icons.event_available, size: 16),
+                          label: Text(fmt(ins.proposedSlots[si])))),
+              if (ins.visitAt == null && ins.proposedSlots.isNotEmpty)
+                TextButton(
+                    onPressed: busy ? null : () => _rejectSlots(ins),
+                    child: Text('insp_slots_other'.tr())),
+              if (ins.noShowReportedAt != null) // zz26
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(DepositTexts.of(context, 'noshow_reported'),
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.4))),
+              if (ins.canReportNoShow) // zz26
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: OutlinedButton.icon(
+                        onPressed: busy ? null : () => _reportNoShow(ins),
+                        icon: const Icon(Icons.report_gmailerrorred_outlined, size: 16),
+                        label: Text(DepositTexts.of(context, 'noshow_btn')))),
+              OutlinedButton(
+                  onPressed: busy ? null : () => _cancelInspection(ins),
+                  child: Text('inspection_cancel_btn'.tr())),
+            ]);
       case 'visited':
         return box(Colors.orange, Icons.fact_check_outlined,
             'inspection_visited_confirm'.tr(),
@@ -822,7 +1090,11 @@ class _RequestInterestedScreenState
             'inspection_credited'.tr());
       case 'refunded':
         return box(Colors.grey, Icons.undo_outlined,
-            'inspection_refunded'.tr());
+            ins.isDeposit && ins.refundAmount != null && ins.refundAmount! < ins.fee
+                ? '${'inspection_refunded'.tr()}\n${DepositTexts.of(context, 'refunded_partial', args: {
+                    'refund': Markets.format(ins.refundAmount!, marketCode: ins.market),
+                    'keep': Markets.format(ins.fee - ins.refundAmount!, marketCode: ins.market)})}'
+                : 'inspection_refunded'.tr());
     }
     return const SizedBox.shrink();
   }
@@ -839,6 +1111,26 @@ class _RequestInterestedScreenState
             borderRadius: BorderRadius.circular(12)),
         child: Text('quote_no_quote'.tr(),
             style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)));
+    }
+    if (q.isDeclined) { // v200: odmietnutá ponuka – kompaktný šedý blok
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+            color: Colors.red.withOpacity(0.05),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.red.withOpacity(0.25))),
+        child: Row(children: [
+          Icon(Icons.cancel_outlined, size: 16, color: Colors.red.shade400),
+          const SizedBox(width: 6),
+          Expanded(child: Text('quote_declined_badge'.tr(),
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13,
+                  color: Colors.red.shade400))),
+          Text('${q.customerGross.toStringAsFixed(2)} ${widget.request.currencySymbol}',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600,
+                  decoration: TextDecoration.lineThrough)),
+        ]));
     }
     final wv = interest.craftsman.commissionVatPercent; // v160: DPH platiteľa
     final low = _lowest;
@@ -1005,6 +1297,12 @@ class _RequestInterestedScreenState
                 ]),
               ],
             ])),
+            OpenChatButton( // zz6: chat s remeselnikom, ktory reagoval
+                otherUserId: c.id,
+                otherUserName: c.name,
+                requestId: widget.request.id,
+                customerId: widget.request.customerId,
+                craftsmanId: c.id),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1199,9 +1497,55 @@ class _RequestInterestedScreenState
                     ])))),
               ],
             ]),
+            if (widget.request.quoteRequired &&
+                _quotes[interest.craftsman.id] != null &&
+                !_quotes[interest.craftsman.id]!.isDeclined &&
+                (_liveRaw ?? widget.request.rawData)['status'] == 'open')
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _declineQuote(interest),
+                  icon: Icon(Icons.close_rounded, size: 16, color: Colors.red.shade400),
+                  label: Text('quote_decline_btn'.tr(),
+                      style: TextStyle(color: Colors.red.shade400, fontSize: 12.5)))),
             const SizedBox(height: 16),
           ])),
       ]));
+  }
+
+  // v200: zákazník odmietne jednu ponuku (dopyt ostáva otvorený)
+  Future<void> _declineQuote(_CraftsmanInterest interest) async {
+    final name = interest.craftsman.name;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('quote_decline_title'.tr()),
+        content: Text('quote_decline_body'.tr(namedArgs: {'name': name})),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('quote_decline_back'.tr())),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('quote_decline_confirm'.tr(),
+                  style: const TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ServiceRequestService.declineQuote(
+          requestId: widget.request.id, craftsmanId: interest.craftsman.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('quote_declined_snack'.tr()),
+          backgroundColor: Colors.green));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('quote_decline_err'.tr()),
+          backgroundColor: Colors.red));
+    }
   }
 }
 

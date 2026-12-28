@@ -8,6 +8,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'craftsman_requests_screen.dart';
 import 'open_requests_screen.dart';
 import 'craftsman_interests_list.dart';
+import '../../widgets/calendar_request.dart'; // zz11
 
 const _kPrimary = Color(0xFF2563EB);
 const _kDeep    = Color(0xFF1E40AF);
@@ -110,11 +111,15 @@ class _CraftsmanRequestsHubState extends State<CraftsmanRequestsHub> {
             bottom: _modeBar(),
           ),
         ],
-        body: _mode == 0
-            ? const CraftsmanRequestsScreen(embedded: true)
-            : _mode == 1
-                ? const OpenRequestsScreen(embedded: true)
-                : const CraftsmanInterestsList(),
+        body: Column(children: [
+          const CalendarRequestBanner(), // zz11
+          Expanded(
+            child: _mode == 0
+                ? const CraftsmanRequestsScreen(embedded: true)
+                : _mode == 1
+                    ? const OpenRequestsScreen(embedded: true)
+                    : const CraftsmanInterestsList()),
+        ]),
       ),
     );
   }

@@ -89,7 +89,9 @@ class WorkOrderService {
         if (e.message == 'QUOTE_CHANGED') throw Exception('QUOTE_CHANGED');
         if (e.message == 'QUOTE_NOT_FOUND') throw Exception('QUOTE_NOT_FOUND');
         if (e.message == 'REQUEST_CLOSED') throw Exception('REQUEST_CLOSED');
-        throw Exception('SLOT_TAKEN');
+        // zz15: ostatne chyby (QUOTE_STALE, GOODS_*, CRAFTSMAN_BLOCKED, ...) sa uz neschovavaju za "termin je obsadeny"
+        if (e.message == null || e.message!.isEmpty || e.message == 'SLOT_TAKEN') throw Exception('SLOT_TAKEN');
+        throw Exception(e.message);
       }
       if (e.code == 'unauthenticated') {
         throw Exception('NOT_AUTHENTICATED');

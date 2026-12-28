@@ -10,6 +10,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:easy_localization/easy_localization.dart';
 import '../../services/inspection_service.dart';
 import '../../utils/markets.dart';
+import '../../utils/inspection_deposit_texts.dart'; // zz26
 
 const _kPrimary = Color(0xFF2563EB);
 const _kBg      = Color(0xFFF0F4FF);
@@ -39,6 +40,9 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
   double _fee = InspectionService.defaultFee;
   String _market = 'SK';
   bool _direct = false;
+  DepositConfig _dep = DepositConfig.off; // zz26: záloha cez Susedko
+  bool _consent = false;
+  bool get _isDirectUi => _direct && !_dep.enabled;
 
   @override
   void initState() {
@@ -48,7 +52,8 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
     });
     InspectionService.marketOf(widget.craftsmanId).then((m) async {
       final f = await InspectionService.fee(market: m);
-      if (mounted) setState(() { _market = m; _fee = f; });
+      final dc = await InspectionService.depositConfig(m); // zz26
+      if (mounted) setState(() { _market = m; _fee = f; _dep = dc; });
     });
   }
 
@@ -61,6 +66,10 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
   }
 
   Future<void> _pay() async {
+    if (_dep.enabled && !_consent) { // zz26: súhlas s podmienkami zrušenia
+      setState(() => _error = DepositTexts.of(context, 'consent_needed'));
+      return;
+    }
     setState(() { _paying = true; _error = null; });
     try {
       final r = await InspectionService.createPayment(
@@ -110,6 +119,32 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
     }
   }
 
+  /// zz26: pravidlá modelu "záloha cez Susedko" so skutočnými sumami.
+  List<Widget> _depositRules() {
+    String m(double v) => Markets.format(v, marketCode: _market);
+    final rules = <String>[
+      DepositTexts.of(context, 'r_pay', args: {'fee': m(_fee)}),
+      DepositTexts.of(context, 'r_deduct', args: {'fee': m(_fee)}),
+      DepositTexts.of(context, 'r_early', args: {
+        'refund': m(_fee - _dep.earlyCancelFee), 'keep': m(_dep.earlyCancelFee)}),
+      DepositTexts.of(context, 'r_late', args: {
+        'craft': m(_dep.lateCraftsmanAmount), 'rest': m(_fee - _dep.lateCraftsmanAmount)}),
+      DepositTexts.of(context, 'r_noshow'),
+      DepositTexts.of(context, 'r_noquote', args: {
+        'refund': m(_fee - _dep.susedkoFee), 'keep': m(_dep.susedkoFee)}),
+    ];
+    return [
+      for (final t in rules)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.check_circle_outline, size: 16, color: _kPrimary),
+            const SizedBox(width: 8),
+            Expanded(child: Text(t, style: const TextStyle(fontSize: 12.5, height: 1.4))),
+          ])),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -144,7 +179,7 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
                       fontSize: 20, fontWeight: FontWeight.bold, color: _kPrimary)),
             ]),
           ])),
-        if (_direct) ...[
+        if (_isDirectUi) ...[
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(14),
@@ -164,7 +199,8 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
           decoration: BoxDecoration(
               color: Colors.white, borderRadius: BorderRadius.circular(16)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final k in const [
+            if (_dep.enabled) ..._depositRules(),
+            if (!_dep.enabled) for (final k in const [
               'inspection_rule_deduct', 'inspection_rule_refund_noshow',
               'inspection_rule_refund_noquote', 'inspection_rule_cancel',
             ])
@@ -177,20 +213,28 @@ class _InspectionPaymentScreenState extends State<InspectionPaymentScreen> {
                       style: const TextStyle(fontSize: 12.5, height: 1.4))),
                 ])),
           ])),
+        if (_dep.enabled) // zz26: súhlas s podmienkami zrušenia
+          CheckboxListTile(
+            value: _consent,
+            onChanged: _paying ? null : (v) => setState(() => _consent = v == true),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            title: Text(DepositTexts.of(context, 'consent'),
+                style: const TextStyle(fontSize: 13, height: 1.4))),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: const TextStyle(color: Colors.red)),
         ],
         const SizedBox(height: 18),
         SizedBox(height: 52, child: ElevatedButton(
-          onPressed: _paying ? null : _pay,
+          onPressed: (_paying || (_dep.enabled && !_consent)) ? null : _pay,
           style: ElevatedButton.styleFrom(
               backgroundColor: _kPrimary, foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
           child: _paying
               ? const SizedBox(width: 22, height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text((_direct ? 'cm_insp_choose_btn'.tr() : InspectionService.localize('inspection_pay_btn'.tr(
+              : Text((_isDirectUi ? 'cm_insp_choose_btn'.tr() : InspectionService.localize('inspection_pay_btn'.tr(
                   namedArgs: {'fee': _fee.toStringAsFixed(0)}), _market)),
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         )),

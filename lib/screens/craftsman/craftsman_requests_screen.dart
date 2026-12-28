@@ -472,21 +472,6 @@ class _CraftsmanRequestsScreenState extends State<CraftsmanRequestsScreen>
                     color: Colors.grey.shade500, fontSize: 12)),
               ]),
             ])),
-            GestureDetector(
-              onTap: () => showServiceRequestChat(context,
-                  requestId: r.id,
-                  customerId: r.customerId,
-                  craftsmanId: user!.uid,
-                  otherUserName: r.customerName),
-              child: Container(
-                margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: _kPrimary.withOpacity(0.1),
-                  shape: BoxShape.circle),
-                child: Icon(Icons.chat_bubble_outline_rounded,
-                    size: 16, color: _kPrimary)),
-            ),
             Container(
               padding: const EdgeInsets.symmetric(
                   horizontal: 10, vertical: 5),
@@ -730,3 +715,4 @@ class _StatusCfg {
   final String label;
   const _StatusCfg(this.color, this.icon, this.label);
 }
+// zz48: chat ikona odstranena

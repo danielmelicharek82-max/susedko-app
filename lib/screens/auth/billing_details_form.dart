@@ -38,7 +38,7 @@ class BillingFormController {
   /// Remeselník: 'company' | 'sole_trader' | 'private'.
   String providerType = 'company';
   bool vatPayer = false;
-  bool selfBillingConsent = false;
+  // zz5: súhlas so samofakturáciou odstránený (nový provízny model).
   String payMethod = ''; // v185: US/CA zelle | interac | ach | check | cash
   bool privateDeclaration = false; // v195zd: čestné vyhlásenie súkromnej osoby (CZ / PL)
   bool privateNoBusiness60m = false; // PL: 60 mesiacov bez podnikania
@@ -66,7 +66,6 @@ class BillingFormController {
     payHandle.text = p.payHandle;
     payRouting.text = p.payRouting;
     payAccount.text = p.payAccount;
-    selfBillingConsent = p.selfBillingConsent;
     taxId.text = p.taxId; // v195zd
     birthDate.text = BillingProfile.birthDateForDisplay(p.birthDate);
     privateDeclaration = p.privateDeclaration;
@@ -113,7 +112,6 @@ class BillingFormController {
       payHandle: isCraftsman && (payMethod == 'zelle' || payMethod == 'interac') ? payHandle.text.trim() : '',
       payRouting: isCraftsman && payMethod == 'ach' ? payRouting.text.replaceAll(RegExp(r'\s+'), '') : '',
       payAccount: isCraftsman && payMethod == 'ach' ? payAccount.text.replaceAll(RegExp(r'\s+'), '') : '',
-      selfBillingConsent: isCraftsman && !isPrivate ? selfBillingConsent : false,
       taxId: isPrivate ? taxId.text.trim() : '', // v195zd
       birthDate: isPrivate ? (BillingProfile.parseBirthDate(birthDate.text) ?? '') : '',
       privateDeclaration: isPrivate && privateDeclaration,
@@ -565,39 +563,6 @@ class _BillingDetailsFormState extends State<BillingDetailsForm> {
               Icons.account_balance_outlined,
               validator: (v) => !BillingValidators.needsIban(_c.countryCode) ? null : BillingValidators.iban(v),
               capitalization: TextCapitalization.characters,
-            ),
-            if (!_isPrivate) FormField<bool>(
-              validator: (_) => _c.selfBillingConsent
-                  ? null
-                  : 'billing_consent_required'.tr(),
-              builder: (state) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: _kPrimary,
-                    value: _c.selfBillingConsent,
-                    onChanged: (v) {
-                      setState(() => _c.selfBillingConsent = v ?? false);
-                      state.didChange(v);
-                    },
-                    title: Text(
-                      'billing_selfbilling_consent'.tr(),
-                      style: const TextStyle(fontSize: 13, height: 1.4),
-                    ),
-                  ),
-                  if (state.hasError)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: Text(
-                        state.errorText ?? '',
-                        style: TextStyle(
-                            color: Colors.red.shade700, fontSize: 12),
-                      ),
-                    ),
-                ],
-              ),
             ),
           ],
         ],

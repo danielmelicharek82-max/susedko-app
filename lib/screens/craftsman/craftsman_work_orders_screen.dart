@@ -13,6 +13,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import '../../models/work_order.dart';
 import '../../widgets/goods_photo.dart';
 import '../../widgets/order_changes.dart'; // zw
+import '../../widgets/extend_order.dart'; // zz52
+import '../../widgets/work_order_addendum.dart'; // zz9:
 import '../../services/work_order_service.dart';
 import '../chat_screen.dart';
 import '../auth/billing_profile_screen.dart';
@@ -339,20 +341,6 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
                     ])),
                   const SizedBox(height: 6),
                   // Chat s zákazníkom
-                  GestureDetector(
-                    onTap: () => showServiceRequestChat(context,
-                        requestId: o.id,
-                        customerId: o.customerId,
-                        craftsmanId: _craftsmanId!,
-                        otherUserName: customerName),
-                    child: Container(
-                      padding: const EdgeInsets.all(9),
-                      decoration: BoxDecoration(
-                        color: _kPrimary.withOpacity(0.1),
-                        shape: BoxShape.circle),
-                      child: Icon(Icons.chat_bubble_outline_rounded,
-                          size: 16, color: _kPrimary)),
-                  ),
                 ])),
           ])),
 
@@ -384,6 +372,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
             if (o.contacts != null && o.status != WorkOrderStatus.cancelled)
               _contactBox(o),
             if (o.isFixed) _materialProofSection(o),
+            if (o.isFixed && o.isCommission) AddendumCraftsmanSection(order: o), // zz9:
 
             // Hodiny box
             if (o.loggedHours != null) ...[
@@ -426,6 +415,7 @@ class _CraftsmanWorkOrdersScreenState extends State<CraftsmanWorkOrdersScreen>
             // Akcie
             const SizedBox(height: 14),
             _buildActions(o),
+            ExtendOrderButton(order: o, isCraftsman: true), // zz52: predlzenie na viac dni
             const SizedBox(height: 16),
           ])),
       ]));
@@ -2215,3 +2205,4 @@ class _StatusCfg {
   final String label;
   const _StatusCfg(this.color, this.icon, this.label);
 }
+// zz48: chat ikona odstranena

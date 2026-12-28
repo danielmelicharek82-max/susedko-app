@@ -6,6 +6,7 @@ import '../../utils/provider_policy.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:table_calendar/table_calendar.dart';
+import '../../widgets/calendar_request.dart'; // zz11
 import 'package:intl/intl.dart';
 import '../../models/craftsman.dart';
 import '../../models/work_order.dart';
@@ -181,7 +182,7 @@ class _CreateWorkOrderScreenState
           .doc(widget.craftsman.id)
           .collection('availability')
           .doc('slots')
-          .get();
+          .get(const GetOptions(source: Source.server)); // zz14: vzdy cerstve zo servera
       if (doc.exists) {
         final data = doc.data() ?? {};
         final map = <String, List<String>>{};
@@ -198,6 +199,9 @@ class _CreateWorkOrderScreenState
       day == null ? [] : _availability[_dateKey(day)] ?? [];
 
   bool _hasSlots(DateTime day) => _slotsForDay(day).isNotEmpty;
+
+  // zz11: remeselnik nema ziadne buduce volne terminy -> zakaznik nevie objednat
+  bool _noFutureSlotsAtAll() => !zz11HasFutureSlots(_availability.map((k, v) => MapEntry(k, v)));
 
   // Pri viacdňovej zákazke dni BEZ nastaveného slotu (víkend, voľno v
   // strede týždňa...) jednoducho NEBLOKUJÚ odoslanie objednávky — server
@@ -347,7 +351,15 @@ class _CreateWorkOrderScreenState
       if (msg.contains('QUOTE_CHANGED')) friendly = 'quote_changed_err'.tr();
       else if (msg.contains('QUOTE_NOT_FOUND')) friendly = 'quote_gone_err'.tr();
       else if (msg.contains('REQUEST_CLOSED')) friendly = 'quote_request_closed_err'.tr();
-      else if (msg.contains('SLOT_TAKEN')) friendly = 'slot_taken_err'.tr(); // v195l
+      else if (msg.contains('SLOT_TAKEN')) {
+        friendly = 'slot_taken_err'.tr(); // v195l
+        if (mounted) { // zz14: obnov kalendar a zrus vybrany termin
+          setState(() { _selectedSlot = null; _loadingSlots = true; });
+          _loadAvailability();
+        }
+      }
+      else if (msg.contains('QUOTE_STALE')) friendly = 'zz15_quote_stale_err'.tr(); // zz15
+      else if (msg.contains('CRAFTSMAN_BLOCKED')) friendly = 'zz15_blocked_err'.tr(); // zz15
       else if (msg.contains('TRANSPORT_LICENCE_REQUIRED')) friendly = 'transport_licence_err'.tr();
       else if (msg.contains('PROVIDER_NOT_ALLOWED')) friendly = 'provider_not_allowed_err'.tr();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -749,6 +761,8 @@ class _CreateWorkOrderScreenState
             const SizedBox(height: 20),
             ],
 
+            if (!_loadingSlots && !_isGoods && !_needsExact && _noFutureSlotsAtAll())
+              RequestCalendarBox(craftsmanId: widget.craftsman.id), // zz11
             if (!_isGoods && !_needsExact) ...[
             // ── Calendar ───────────────────────────────────────────────
             _sectionTitle('createWorkOrder_date'.tr(),

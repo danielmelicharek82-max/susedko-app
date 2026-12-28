@@ -9,6 +9,9 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
 import '../../models/work_order.dart';
 import '../../services/work_order_service.dart';
+import '../../models/inspection.dart'; // zz8:
+import '../../services/inspection_service.dart';
+import '../../widgets/inspection_contact_card.dart';
 
 class CraftsmanCalendarScreen extends StatefulWidget {
   const CraftsmanCalendarScreen({super.key});
@@ -36,6 +39,8 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
   bool _saving  = false;
   bool _infoDismissed = false;
   StreamSubscription? _ordersSub;
+  StreamSubscription? _inspSub; // zz8:
+  Map<String, List<Inspection>> _inspByDay = {};
   String? _uid;
 
   late AnimationController _fadeCtrl;
@@ -56,11 +61,13 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
     _loadAvailability();
     _subscribeOrders();
+    _subscribeInspections(); // zz8:
   }
 
   @override
   void dispose() {
     _ordersSub?.cancel();
+    _inspSub?.cancel(); // zz8:
     _fadeCtrl.dispose();
     super.dispose();
   }
@@ -101,7 +108,7 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
     if (!_availLoaded || !_ordersLoaded || _uid == null) return;
     final today = _dateKey(DateTime.now());
     final changed = <String, List<String>>{};
-    _ordersByDay.forEach((key, _) {
+    (<String, dynamic>{..._ordersByDay, ..._inspByDay}).forEach((key, _) { // zz8:
       if (key.compareTo(today) < 0) return;
       final cur = _availability[key];
       if (cur == null || cur.isEmpty) return;
@@ -162,6 +169,58 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
       },
       onError: (e) => debugPrint('_subscribeOrders error: $e'),
     );
+  }
+
+  // zz8: obhliadky s potvrdenym terminom v kalendari remeselnika
+  void _subscribeInspections() {
+    if (_uid == null) return;
+    _inspSub = InspectionService.watchForCraftsman(_uid!).listen(
+      (list) {
+        final map = <String, List<Inspection>>{};
+        for (final i in list) {
+          if (i.visitAt == null || i.lateCancelled) continue;
+          if (!const ['paid', 'visited', 'confirmed'].contains(i.status)) continue;
+          map.putIfAbsent(_dateKey(i.visitAt!), () => []).add(i);
+        }
+        if (mounted) setState(() => _inspByDay = map);
+        _pruneBooked();
+      },
+      onError: (e) => debugPrint('_subscribeInspections error: $e'),
+    );
+  }
+
+  Set<String> _inspSlots(DateTime day) => (_inspByDay[_dateKey(day)] ?? [])
+      .map((i) => '${i.visitAt!.hour.toString().padLeft(2, '0')}:00')
+      .toSet();
+
+  Widget _zz8InspCard(Inspection i) {
+    final c = i.customerContact;
+    return Container(
+      decoration: BoxDecoration(
+          color: _kCard,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.teal.withOpacity(0.3), width: 1.5)),
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.home_repair_service_outlined,
+              size: 18, color: Colors.teal),
+          const SizedBox(width: 8),
+          Expanded(child: Text('insp_calendar_visit'.tr(),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 14))),
+          Text(DateFormat('HH:mm').format(i.visitAt!),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 18, color: Colors.teal)),
+        ]),
+        if (c != null) ...[
+          const SizedBox(height: 10),
+          InspectionContactCard(
+              title: 'insp_contact_customer'.tr(),
+              name: c['name']?.toString(),
+              phone: c['phone']?.toString()),
+        ],
+      ]));
   }
 
   Future<void> _saveAvailability() async {
@@ -267,9 +326,12 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
   Set<String> _bookedTimesForDay(DateTime day) {
     if (_isMultiDayExtraDay(day)) return _allSlots.toSet();
     final orders = _ordersByDay[_dateKey(day)] ?? [];
-    return orders.map((o) =>
-      '${o.scheduledAt.hour.toString().padLeft(2, '0')}:'
-      '${o.scheduledAt.minute.toString().padLeft(2, '0')}').toSet();
+    return {
+      ...orders.map((o) =>
+        '${o.scheduledAt.hour.toString().padLeft(2, '0')}:'
+        '${o.scheduledAt.minute.toString().padLeft(2, '0')}'),
+      ..._inspSlots(day), // zz8:
+    };
   }
 
   Color _slotOrderColor(String slot, DateTime day) {
@@ -283,6 +345,10 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
     }
 
     final orders = _ordersByDay[_dateKey(day)] ?? [];
+    if (!orders.any((o) => '${o.scheduledAt.hour.toString().padLeft(2, '0')}:00' == slot) &&
+        _inspSlots(day).contains(slot)) {
+      return Colors.teal; // zz8: obhliadka
+    }
     final order  = orders.cast<WorkOrder?>().firstWhere(
       (o) {
         final t = '${o!.scheduledAt.hour.toString().padLeft(2, '0')}:'
@@ -305,7 +371,8 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
   bool _hasActivity(DateTime day) {
     final key = _dateKey(day);
     return (_availability[key]?.isNotEmpty ?? false) ||
-        (_ordersByDay[key]?.isNotEmpty ?? false);
+        (_ordersByDay[key]?.isNotEmpty ?? false) ||
+        (_inspByDay[key]?.isNotEmpty ?? false); // zz8:
   }
 
   void _selectAll() {
@@ -768,6 +835,27 @@ class _CraftsmanCalendarScreenState extends State<CraftsmanCalendarScreen>
                           padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                           child: _orderCard(ordersToday[i], _selectedDay!)),
                         childCount: ordersToday.length)),
+                  ],
+
+                  // zz8: obhliadky v tento den
+                  if (_selectedDay != null &&
+                      (_inspByDay[_dateKey(_selectedDay!)] ?? []).isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                        child: Text('insp_calendar_visits'.tr(),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: Color(0xFF1E293B))))),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (ctx, i) => Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                          child: _zz8InspCard(
+                              _inspByDay[_dateKey(_selectedDay!)]![i])),
+                        childCount:
+                            _inspByDay[_dateKey(_selectedDay!)]!.length)),
                   ],
 
                   const SliverToBoxAdapter(child: SizedBox(height: 100)),

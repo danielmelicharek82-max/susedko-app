@@ -170,12 +170,7 @@ void _handleNotificationTap(String? payload) {
     return;
   }
   if (payload.startsWith('chat:')) {
-    final parts = payload.split(':');
-    if (parts.length >= 3) {
-      navigatorKey.currentState?.pushNamed('/chat',
-          arguments: {'conversationId': parts[1], 'receiverId': parts[2]});
-    }
-    return;
+    return; // zz48: chat vypnuty, notifikacia od admina len informuje
   }
   switch (payload) {
     case 'customer_bookings':
@@ -649,10 +644,8 @@ class _AuthGateState extends State<_AuthGate> {
               saveFcmToken(user.uid);
               if (role == 'customer') {
                 context.read<GeoProvider>().init();
-                context.read<ChatProvider>().init();
+                // zz48: chat vypnuty (ChatProvider sa uz neinicializuje)
                 context.read<WishlistProvider>().listenToWishlist();
-              } else if (role == 'craftsman') {
-                context.read<ChatProvider>().init();
               }
             });
 

@@ -500,28 +500,13 @@ class _CraftsmanDetailScreenState
               const SizedBox(height: 12),
               ],
 
-              // Send a message — tertiary (opens/creates chat, no
-              // booking/request required first)
-              GestureDetector(
-                onTap: _openChat,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    color: _kBg,
-                    borderRadius: BorderRadius.circular(16)),
-                  child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                    const Icon(Icons.chat_bubble_outline_rounded,
-                        color: _kPrimary, size: 17),
-                    const SizedBox(width: 9),
-                    Text('craftsmanDetail_message'.tr(),
-                        style: const TextStyle(color: _kPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600)),
-                  ]))),
-              const SizedBox(height: 16),
+              // zz48: chat vypnuty - namiesto neho informacia o kontaktoch
+              Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.lock_outline_rounded, size: 14, color: Colors.grey.shade600),
+                const SizedBox(width: 6),
+                Expanded(child: Text('cht_contacts_after_order'.tr(), style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4))),
+              ])),
+              const SizedBox(height: 10),
 
               // Share profile card
               Container(
